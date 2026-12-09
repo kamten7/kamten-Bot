@@ -30,3 +30,4 @@ jobs:
         run: |
           kamten doctor
           kamten chat "你好"
+          kamten chat "统计字符：你好"
