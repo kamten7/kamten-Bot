@@ -1,25 +1,35 @@
 import argparse
 import asyncio
 import logging
+import math
 import os
 from pathlib import Path
 
-from kamten.conversation import (
-    Conversation,
-    ConversationModel,
-    IncomingMessage,
-    MemoryStore,
-)
+from kamten.conversation import Conversation, IncomingMessage, MemoryStore
 from kamten.model import ModelError
 from kamten.offline import OfflineModel
-from kamten.routing import configured_router
+from kamten.routing import ChatProvider, configured_router
 from kamten.settings import SettingsError, load_settings
+from kamten.tool_loop import ToolLoop
+from kamten.tools import builtin_tools
 
 
 async def run_chat(
-    text: str | None, session: str, model: ConversationModel | None = None
+    text: str | None,
+    session: str,
+    model: ChatProvider | None = None,
+    *,
+    max_rounds: int = 4,
+    timeout: float = 30,
 ) -> None:
-    conversation = Conversation(model or OfflineModel(), MemoryStore())
+    tools = ToolLoop(
+        model or OfflineModel(),
+        builtin_tools(),
+        lambda: frozenset({"count_text", "current_time"}),
+        max_rounds=max_rounds,
+        timeout=timeout,
+    )
+    conversation = Conversation(tools, MemoryStore())
     if text is not None:
         reply = await conversation.reply(IncomingMessage(session, text))
         print(reply.message.text)
@@ -43,6 +53,8 @@ def main(argv: list[str] | None = None) -> int:
     chat = commands.add_parser("chat", help="开始对话")
     chat.add_argument("text", nargs="?")
     chat.add_argument("--session")
+    chat.add_argument("--max-rounds", type=int, default=4)
+    chat.add_argument("--turn-timeout", type=float, default=30)
 
     args = parser.parse_args(argv)
     try:
@@ -58,7 +70,19 @@ def main(argv: list[str] | None = None) -> int:
 
     session = settings.session if args.session is None else args.session
     try:
-        asyncio.run(run_chat(args.text, session, model))
+        if not 1 <= args.max_rounds <= 20:
+            raise ValueError("--max-rounds 必须在 1 至 20 之间")
+        if not math.isfinite(args.turn_timeout) or args.turn_timeout <= 0:
+            raise ValueError("--turn-timeout 必须是有限正数")
+        asyncio.run(
+            run_chat(
+                args.text,
+                session,
+                model,
+                max_rounds=args.max_rounds,
+                timeout=args.turn_timeout,
+            )
+        )
     except (ValueError, ModelError) as exc:
         parser.error(str(exc))
     except KeyboardInterrupt:

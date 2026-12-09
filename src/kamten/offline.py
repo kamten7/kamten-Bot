@@ -1,9 +1,33 @@
-from kamten.conversation import Message
+import json
+
+from kamten.model import ModelMessage, ModelResult, ToolCall
 
 
 class OfflineModel:
-    async def respond(self, messages: tuple[Message, ...]) -> str:
-        text = messages[-1].text
-        if text in {"你好", "嗨", "晚上好"}:
-            return "你好，我在。今天想聊点什么？"
-        return f"你提到了「{text}」。想先从哪一部分聊起？"
+    name = "offline"
+
+    async def complete(
+        self, messages: tuple[ModelMessage, ...], tools: tuple[dict, ...] = ()
+    ) -> ModelResult:
+        latest = messages[-1]
+        if latest.role == "tool":
+            result = json.loads(latest.content or "{}")
+            if result.get("status") == "ok" and "characters" in result.get("data", {}):
+                answer = f"这段文字有 {result['data']['characters']} 个字符。"
+            else:
+                answer = "这次没能完成统计。可以换一段短一点的文字试试。"
+        else:
+            text = latest.content or ""
+            example = text.removeprefix("统计字符：")
+            if example != text and any(
+                entry["function"]["name"] == "count_text" for entry in tools
+            ):
+                call = ToolCall(
+                    "offline-count", "count_text", json.dumps({"text": example})
+                )
+                return ModelResult(ModelMessage("assistant", calls=(call,)))
+            if text in {"你好", "嗨", "晚上好"}:
+                answer = "你好，我在。今天想聊点什么？"
+            else:
+                answer = f"你提到了「{text}」。想先从哪一部分聊起？"
+        return ModelResult(ModelMessage("assistant", answer))
