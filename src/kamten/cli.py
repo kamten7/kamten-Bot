@@ -10,8 +10,9 @@ from kamten.conversation import (
     IncomingMessage,
     MemoryStore,
 )
-from kamten.model import ModelError, configured_model
+from kamten.model import ModelError
 from kamten.offline import OfflineModel
+from kamten.routing import configured_router
 from kamten.settings import SettingsError, load_settings
 
 
@@ -46,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         settings = load_settings(args.config, os.environ)
-        model = configured_model(os.environ)
+        model = configured_router(os.environ)
     except (SettingsError, ValueError) as exc:
         parser.error(str(exc))
 

@@ -231,11 +231,15 @@ class CompatibleModel:
         return result.message.content
 
 
-def configured_model(env: Mapping[str, str]) -> CompatibleModel | None:
-    name = env.get("KAMTEN_MODEL", "").strip()
-    base = env.get("KAMTEN_BASE_URL", "").strip()
+def configured_model(
+    env: Mapping[str, str], *, prefix: str = "KAMTEN_", timeout: float = 15.0
+) -> CompatibleModel | None:
+    model_field = f"{prefix}MODEL"
+    url_field = f"{prefix}BASE_URL"
+    name = env.get(model_field, "").strip()
+    base = env.get(url_field, "").strip()
     if not name and not base:
         return None
     if not name or not base:
-        raise ValueError("KAMTEN_MODEL 和 KAMTEN_BASE_URL 必须同时设置")
-    return CompatibleModel(name, base, env.get("KAMTEN_API_KEY", ""))
+        raise ValueError(f"{model_field} 和 {url_field} 必须同时设置")
+    return CompatibleModel(name, base, env.get(f"{prefix}API_KEY", ""), timeout=timeout)
