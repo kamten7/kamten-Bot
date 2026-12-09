@@ -17,7 +17,3 @@ PowerShell
 交互模式按 Ctrl+D（Windows 上为 Ctrl+Z 后回车）退出。会话历史保存在当前进程内。离线启动后无需模型密钥或网络。
 
 也可以用 `python -m pip install .` 安装 `kamten` 命令。首次安装可能需要下载构建工具。
-
-## 设计参考
-
-项目参考 [Yuki-Chan-Bot](https://github.com/Eganchiyu/Yuki-Chan-Bot) 的异步会话与聊天助手架构。本阶段的代码是独立实现。
