@@ -1,3 +1,5 @@
+"""验证 QQ 聊天权限、出站确认和允许发送的文件范围。"""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,16 +16,23 @@ from kamten.channels.qq.onebot import (
 
 
 class CapturingModel:
+    """将本轮收到的文本原样返回，便于测试确认上下文。"""
+
     async def respond(self, messages):
+        """回显最近一条用户消息。"""
         return messages[-1].text
 
 
 class CapturingGateway:
+    """记录出站动作，并可按预设顺序触发错误。"""
+
     def __init__(self):
+        """初始化出站记录与待触发异常列表。"""
         self.calls = []
         self.failures = []
 
     async def call(self, action, params):
+        """记录动作和参数，再返回结果或抛出下一项预设异常。"""
         self.calls.append((action, params))
         if self.failures:
             raise self.failures.pop(0)
@@ -31,6 +40,7 @@ class CapturingGateway:
 
 
 def event(text, *, user=22, group=None, directed=False, number=1):
+    """构造带有指定会话、发送者和提及状态的 QQ 事件。"""
     parts = (Segment("text", {"text": text}),)
     if directed:
         parts = (Segment("at", {"qq": "11"}), *parts)
@@ -38,7 +48,10 @@ def event(text, *, user=22, group=None, directed=False, number=1):
 
 
 class QQChatTests(unittest.IsolatedAsyncioTestCase):
+    """覆盖接话规则和出站操作安全边界。"""
+
     async def test_whitelists_commands_pause_and_group_addressing(self):
+        """验证用户授权、管理员命令、暂停和群聊提及规则。"""
         gateway = CapturingGateway()
         switches = []
         chat = QQChat(
@@ -72,6 +85,7 @@ class QQChatTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_unknown_delivery_not_retried_and_records_echo(self):
+        """验证投递结果未知时留存编号，且不再发送同一请求。"""
         gateway = CapturingGateway()
         gateway.failures = [DeliveryUnknown("echo-demo")]
         outbound = QQOutbound(gateway)
@@ -83,6 +97,7 @@ class QQChatTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_known_unsent_retries_and_only_first_chunk_quotes(self):
+        """验证尚未发出的操作可以重试，长回复只有第一段带引用。"""
         gateway = CapturingGateway()
         gateway.failures = [GatewayUnavailable()]
         await QQOutbound(gateway).reply(event("hello"), "a" * 1002)
@@ -93,6 +108,7 @@ class QQChatTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_upload_stays_inside_root(self):
+        """验证目录外的路径被拒绝，目录内文件可以发送。"""
         with tempfile.TemporaryDirectory() as area:
             parent = Path(area)
             root = parent / "files"

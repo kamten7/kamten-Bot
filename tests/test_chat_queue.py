@@ -1,3 +1,5 @@
+"""验证 QQ 会话队列的顺序、去重与并行处理。"""
+
 import asyncio
 import unittest
 
@@ -6,6 +8,7 @@ from kamten.channels.qq.queue import ChatQueue
 
 
 def event(identifier, *, group=None, user=22, timestamp=100):
+    """构造用于队列测试的 QQ 消息。"""
     return Event(
         11,
         Target(user, group),
@@ -16,10 +19,14 @@ def event(identifier, *, group=None, user=22, timestamp=100):
 
 
 class ChatQueueTests(unittest.IsolatedAsyncioTestCase):
+    """覆盖群聊批次与私聊并发时的处理结果。"""
+
     async def test_group_batches_duplicates_and_late_replays(self):
+        """验证冷启动过滤、批次排序、重复过滤和迟到消息处理。"""
         received = []
 
         async def handle(batch):
+            """记录每批消息的编号顺序。"""
             received.append(tuple(item.message_id for item in batch))
 
         queue = ChatQueue(
@@ -37,12 +44,14 @@ class ChatQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(received, [(2, 1), (3,)])
 
     async def test_same_private_chat_serialized_other_chat_keeps_running(self):
+        """验证阻塞一个私聊时，其他会话仍可处理消息。"""
         release = asyncio.Event()
         started = asyncio.Event()
         other = asyncio.Event()
         received = []
 
         async def handle(batch):
+            """通过可控制的等待模拟第一条消息尚未处理完成。"""
             identifier = batch[0].message_id
             received.append(identifier)
             if identifier == 1:

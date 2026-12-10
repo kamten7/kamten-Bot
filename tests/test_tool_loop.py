@@ -1,3 +1,5 @@
+"""验证模型多轮调用工具时的顺序、权限和执行限制。"""
+
 import asyncio
 import json
 import unittest
@@ -12,32 +14,42 @@ USER = (Message("user", Role.USER, "sensitive user text", datetime.now(UTC)),)
 
 
 def ask(*calls):
+    """构造发起一批工具调用的模拟模型消息。"""
     return ModelMessage("assistant", calls=tuple(ToolCall(*call) for call in calls))
 
 
 class ScriptedModel:
+    """按固定顺序输出模型消息，同时记录每轮输入。"""
+
     name = "scripted"
 
     def __init__(self, *messages):
+        """准备模型回复序列和请求记录。"""
         self.messages = iter(messages)
         self.requests = []
 
     async def complete(self, messages, tools=()):
+        """记录本轮输入与可用工具，再返回预设的下一条回复。"""
         self.requests.append((messages, tools))
         return ModelResult(next(self.messages))
 
 
 def loop(model, **kwargs):
+    """组装只允许调用字符统计工具的测试执行器。"""
     return ToolLoop(model, builtin_tools(), lambda: frozenset({"count_text"}), **kwargs)
 
 
 class ToolLoopTests(unittest.IsolatedAsyncioTestCase):
+    """覆盖正常回复、多轮工具处理和执行边界。"""
+
     async def test_no_tool_preserves_normal_answer(self):
+        """验证普通对话无需经过多余的工具轮次。"""
         runner = ScriptedModel(ModelMessage("assistant", "你好"))
         self.assertEqual(await loop(runner).respond(USER), "你好")
         self.assertEqual(len(runner.requests), 1)
 
     async def test_two_tool_rounds_preserve_ids_and_recover_invalid_arguments(self):
+        """验证工具调用编号、错误回传和后续修正保留正确顺序。"""
         runner = ScriptedModel(
             ask(("a", "count_text", "{}"), ("b", "current_time", "{}")),
             ask(("c", "count_text", '{"text":"你好"}')),
@@ -63,6 +75,7 @@ class ToolLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("sensitive user text", events)
 
     async def test_round_and_batch_budgets(self):
+        """验证轮次数、工具数量和重复调用编号限制。"""
         call = ("id", "count_text", '{"text":"a"}')
         for runner, settings, error in (
             (ScriptedModel(ask(call)), {"max_rounds": 1}, "round_budget"),
@@ -78,10 +91,14 @@ class ToolLoopTests(unittest.IsolatedAsyncioTestCase):
                     await loop(runner, **settings).respond(USER)
 
     async def test_turn_timeout_and_external_cancellation(self):
+        """验证总耗时超限与外部取消分别按预期处理。"""
         started = asyncio.Event()
 
         class Pending:
+            """模拟一直等待的模型，用于观察超时和取消。"""
+
             async def complete(self, messages, tools=()):
+                """通知测试模型已经开始调用，然后等待外部结束。"""
                 started.set()
                 await asyncio.Future()
 

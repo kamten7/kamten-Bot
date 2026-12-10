@@ -1,3 +1,5 @@
+"""用本地 WebSocket 验证 QQ 运行环境与重连处理。"""
+
 import asyncio
 import json
 import unittest
@@ -10,6 +12,7 @@ from kamten.channels.qq.runtime import load_qq_settings, run_qq
 
 
 def message(number, text, *, group=False, directed=False):
+    """构造模拟网关发来的私聊或群聊消息。"""
     parts = [{"type": "text", "data": {"text": text}}]
     if directed:
         parts.insert(0, {"type": "at", "data": {"qq": "11"}})
@@ -28,7 +31,10 @@ def message(number, text, *, group=False, directed=False):
 
 
 class RuntimeTests(unittest.IsolatedAsyncioTestCase):
+    """覆盖 QQ 接入配置和模拟网关上的完整会话。"""
+
     def test_requires_whitelist_and_protects_remote_connection(self):
+        """验证白名单必填，并拒绝未加密的远程地址。"""
         env = {"KAMTEN_QQ_URL": "ws://127.0.0.1", "KAMTEN_QQ_SELF_ID": "11"}
         with self.assertRaisesRegex(ValueError, "白名单"):
             load_qq_settings(env)
@@ -38,12 +44,14 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             load_qq_settings({**env, "KAMTEN_QQ_GROUPS": "33,x"})
 
     async def test_websocket_reconnect_and_duplicate_replay(self):
+        """验证重新握手成功，重放消息不重复回复，群聊能正常合并处理。"""
         connected = 0
         requests = []
         headers = []
         finished = asyncio.Event()
 
         async def handler(socket):
+            """模拟先正常应答再中断，并在下一次连接上重放消息。"""
             nonlocal connected
             connected += 1
             headers.append(socket.request.headers.get("Authorization"))
