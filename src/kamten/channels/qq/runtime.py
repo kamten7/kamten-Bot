@@ -3,6 +3,7 @@
 import asyncio
 import ipaddress
 import logging
+import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,6 +13,9 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidHandshake, InvalidStatus, WebSocketException
 
 from kamten.application.conversation import Conversation
+from kamten.channels.qq.media import QQMedia
+from kamten.media.archive import Archive
+from kamten.media.vision import configured_vision
 from kamten.channels.qq.chat import QQChat, QQOutbound, QQPolicy
 from kamten.channels.qq.onebot import Event, Gateway, numeric_id
 from kamten.channels.qq.queue import ChatQueue
@@ -122,12 +126,21 @@ async def run_qq(
     debounce 和 reconnect_delay 均以秒计。关闭服务时会一并停止消息队列。
     """
     gateway = Gateway()
+    shared = os.environ.get("KAMTEN_QQ_MEDIA_ROOT", "").strip()
+    output = os.environ.get("KAMTEN_MEDIA_ROOT", "").strip()
+    media = QQMedia(
+        gateway,
+        Path(shared) if shared else None,
+        configured_vision(os.environ),
+        Archive(Path(output)) if output else None,
+    )
     app = QQChat(
         settings.policy,
         conversation,
         QQOutbound(gateway, file_root=settings.file_root),
         switch_model=switch_model,
         persona=persona,
+        media=media,
     )
     # 队列的生命周期跨越多次连接，重连时仍能识别本进程处理过的事件。
     queue = ChatQueue(app.handle, debounce=debounce)
@@ -171,3 +184,4 @@ async def run_qq(
     finally:
         await queue.close()
         await app.close()
+        await media.close()

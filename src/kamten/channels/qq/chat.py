@@ -1,6 +1,7 @@
 """根据 QQ 会话权限和接话规则处理聊天、命令及消息发送。"""
 
 import asyncio
+import base64
 import logging
 from collections import deque
 from collections.abc import Callable
@@ -20,6 +21,7 @@ from kamten.channels.qq.onebot import (
 from kamten.models.client import ModelError
 from kamten.persona.energy import Persona
 from kamten.channels.qq.followup import FollowUps
+from kamten.channels.qq.media import QQMedia
 
 LOGGER = logging.getLogger(__name__)
 TEXT_LIMIT = 1000
@@ -62,6 +64,14 @@ class QQOutbound:
             chunk = text[start : start + TEXT_LIMIT]
             segments.append(Segment("text", {"text": chunk}).wire())
             await self._send(action, {**target, "message": segments})
+
+    async def picture(self, event: Event, data: bytes) -> None:
+        """向当前会话发送已经验证的内联图片。"""
+        action, params = destination(event.target, "send", "_msg")
+        image = Segment(
+            "image", {"file": "base64://" + base64.b64encode(data).decode("ascii")}
+        )
+        await self._send(action, {**params, "message": [image.wire()]})
 
     async def poke(self, target: Target) -> None:
         """向指定私聊用户或群成员发送戳一戳。"""
@@ -130,6 +140,7 @@ class QQChat:
         *,
         switch_model: Callable[[], bool],
         persona: Persona | None = None,
+        media: QQMedia | None = None,
     ) -> None:
         """绑定授权范围、会话服务、消息发送和模型切换函数。"""
         self.policy = policy
@@ -138,6 +149,7 @@ class QQChat:
         self._switch_model = switch_model
         self._paused = False
         self._persona = persona
+        self._media = media
         self._quiet = False
         self.followups = (
             FollowUps(outbound.reply, persona.permits_followup)
@@ -147,6 +159,8 @@ class QQChat:
 
     def observe(self, event: Event) -> None:
         """通知追问计时器有新消息到达，取消同一私聊的旧追问。"""
+        if self._media:
+            self._media.observe(event)
         if self.followups is not None:
             self.followups.observe(event)
 
@@ -174,6 +188,12 @@ class QQChat:
                 continue
             text = event.text
             command = text.split(maxsplit=1)[0] if text else ""
+            if self._media and command in {"/snapshot", "/snapshots", "/forward"}:
+                if not self._paused:
+                    await self._media_command(
+                        event, command, text[len(command) :].strip()
+                    )
+                continue
             if command in COMMANDS:
                 if self.policy.is_admin(event):
                     await self._command(event, command, text[len(command) :].strip())
@@ -183,7 +203,10 @@ class QQChat:
             is_media = any(part.kind == "image" for part in event.parts)
             if event.kind == "poke":
                 text = "戳了戳你"
-            if not (text or is_media):
+            rich = self._media and any(
+                part.kind in {"forward", "json", "xml", "file"} for part in event.parts
+            )
+            if not (text or is_media or rich):
                 continue
             # 群内聊天可以提供上下文，由明确提及或戳一戳的事件决定是否发送回复。
             if event.directed or event.kind == "poke":
@@ -214,17 +237,30 @@ class QQChat:
                 anchor = candidate
         if anchor is None or self._paused:
             return
-        if not texts:
+        pictures = ()
+        if self._media:
+            pictures = await self._media.pictures(anchor) if media else ()
+            rich = await self._media.rich(anchor)
+            if rich:
+                texts.append(rich)
+            attachment = await self._media.attachment(anchor)
+            if attachment:
+                texts.append(f"已归档附件：{attachment.label}")
+        if not texts and not pictures:
             if media:
                 await self._outbound.reply(anchor, "我收到图片了，目前还不能看图。")
             return
 
+        joined = "\n".join(texts)[-INPUT_LIMIT:]
+        if pictures:
+            joined = await self._media.vision.prepare(joined, pictures)
         try:
             reply = await self._conversation.reply(
                 IncomingMessage(
                     anchor.session,
-                    "\n".join(texts)[-INPUT_LIMIT:],
+                    joined,
                     "qq",
+                    images=pictures,
                     proactive=proactive,
                 )
             )
@@ -239,6 +275,31 @@ class QQChat:
                 and reply.message.text.rstrip().endswith(("？", "?"))
             ):
                 self.followups.schedule(anchor, self._persona.options.followup_seconds)
+
+    async def _media_command(self, event: Event, command: str, query: str) -> None:
+        """处理合并转发翻页及本群快照的保存和搜索。"""
+        if command == "/forward":
+            page = (
+                int(query)
+                if query.isascii() and query.isdecimal() and len(query) <= 2
+                else 1
+            )
+            await self._outbound.reply(
+                event, await self._media.rich(event, page) or "本页没有可读文字。"
+            )
+        elif event.target.group_id is not None and self._media.archive:
+            if command == "/snapshot":
+                picture = await self._media.snapshot(event.session)
+                if picture:
+                    await self._outbound.picture(event, picture)
+                else:
+                    await self._outbound.reply(event, "暂无可保存的群聊内容。")
+            else:
+                items = await asyncio.to_thread(
+                    self._media.archive.find, event.session, "snapshot", query
+                )
+                text = "\n".join(f"{item.id[:10]} {item.label[:48]}" for item in items)
+                await self._outbound.reply(event, text or "没找到快照。")
 
     async def _command(self, event: Event, command: str, argument: str) -> None:
         """执行已经通过权限检查的管理员命令，并反馈执行结果。"""
