@@ -24,6 +24,8 @@ class Settings:
     log_level: str = "WARNING"
     # 持久化数据库连接地址。空值使用进程内历史，连接凭据不参与对象展示。
     database_url: str | None = field(default=None, repr=False)
+    # 可选的 Redis 缓存连接地址，连接凭据不参与对象展示。
+    redis_url: str | None = field(default=None, repr=False)
 
 
 def load_settings(path: Path | None, env: Mapping[str, str]) -> Settings:
@@ -41,7 +43,7 @@ def load_settings(path: Path | None, env: Mapping[str, str]) -> Settings:
         except (ValueError, UnicodeError) as exc:
             raise SettingsError("config TOML 格式无效") from exc
 
-    if data.keys() - {"session", "log_level", "database_url"}:
+    if data.keys() - {"session", "log_level", "database_url", "redis_url"}:
         raise SettingsError("config 含有未知字段")
 
     defaults = Settings()
@@ -73,4 +75,19 @@ def load_settings(path: Path | None, env: Mapping[str, str]) -> Settings:
                 raise ValueError
         except ValueError:
             raise SettingsError("database_url 需要有效的 PostgreSQL 连接地址") from None
-    return Settings(session.strip(), level.upper(), database_url)
+    raw_cache = env.get("KAMTEN_REDIS_URL", data.get("redis_url", ""))
+    if not isinstance(raw_cache, str):
+        raise SettingsError("redis_url 必须是字符串")
+    redis_url = raw_cache.strip() or None
+    if redis_url is not None:
+        try:
+            url = urlsplit(redis_url)
+            if (
+                url.scheme not in {"redis", "rediss"}
+                or not url.hostname
+                or url.port == 0
+            ):
+                raise ValueError
+        except ValueError:
+            raise SettingsError("redis_url 需要有效的 Redis 连接地址") from None
+    return Settings(session.strip(), level.upper(), database_url, redis_url)

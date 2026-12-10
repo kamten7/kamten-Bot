@@ -21,7 +21,7 @@ services:
     image: redis:7.4-alpine
     environment:
       REDISCLI_AUTH: ${KAMTEN_REDIS_PASSWORD:?Set KAMTEN_REDIS_PASSWORD}
-    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"${REDISCLI_AUTH}\""]
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${KAMTEN_REDIS_PASSWORD:?Set KAMTEN_REDIS_PASSWORD}"]
     ports:
       - "127.0.0.1:${KAMTEN_REDIS_PORT:?Set KAMTEN_REDIS_PORT}:6379"
     volumes:

@@ -13,6 +13,7 @@ from kamten.channels.qq.runtime import QQSettings, load_qq_settings, run_qq
 from kamten.config.settings import Settings, SettingsError, load_settings
 from kamten.models.client import ModelError
 from kamten.models.routing import RoutedModel, configured_router
+from kamten.storage.cache import open_cache
 from kamten.storage.postgres import (
     PostgresStore,
     StorageError,
@@ -62,6 +63,19 @@ async def run_configured(
             await run_chat(args.text, session, conversation, offline=model is None)
 
 
+async def check_storage(settings: Settings) -> None:
+    """分别检查已配置的 PostgreSQL 与 Redis 服务。"""
+    if settings.database_url is None and settings.redis_url is None:
+        raise StorageError("未配置中间件")
+    if settings.database_url is not None:
+        await check_postgres(settings.database_url)
+        print("kamten-Bot PostgreSQL 与 pgvector 正常")
+    async with open_cache(settings.redis_url) as cache:
+        if cache is not None:
+            await cache.check()
+            print("kamten-Bot Redis 正常")
+
+
 def main(argv: list[str] | None = None) -> int:
     """读取配置并运行选定命令，返回进程退出状态。
 
@@ -94,13 +108,10 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=settings.log_level, format="%(levelname)s %(message)s")
     if args.command == "doctor":
         if args.storage:
-            if settings.database_url is None:
-                parser.error("未配置持久数据库")
             try:
-                asyncio.run(check_postgres(settings.database_url))
+                asyncio.run(check_storage(settings))
             except (StorageError, TimeoutError) as exc:
-                parser.error(str(exc) or "数据库检查超时")
-            print("kamten-Bot PostgreSQL 与 pgvector 正常")
+                parser.error(str(exc) or "中间件检查超时")
         if qq_settings:
             print("kamten-Bot OneBot 配置正常")
         print("kamten-Bot 模型配置正常" if model else "kamten-Bot 离线配置正常")
