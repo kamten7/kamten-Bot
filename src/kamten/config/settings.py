@@ -2,9 +2,10 @@
 
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 
 class SettingsError(ValueError):
@@ -21,6 +22,8 @@ class Settings:
     session: str = "local"
     # 控制日志输出范围的级别名称。
     log_level: str = "WARNING"
+    # 持久化数据库连接地址。空值使用进程内历史，连接凭据不参与对象展示。
+    database_url: str | None = field(default=None, repr=False)
 
 
 def load_settings(path: Path | None, env: Mapping[str, str]) -> Settings:
@@ -38,8 +41,8 @@ def load_settings(path: Path | None, env: Mapping[str, str]) -> Settings:
         except (ValueError, UnicodeError) as exc:
             raise SettingsError("config TOML 格式无效") from exc
 
-    if data.keys() - {"session", "log_level"}:
-        raise SettingsError("config 含有未知字段，可用字段为 session 和 log_level")
+    if data.keys() - {"session", "log_level", "database_url"}:
+        raise SettingsError("config 含有未知字段")
 
     defaults = Settings()
     session = env.get("KAMTEN_SESSION", data.get("session", defaults.session))
@@ -54,4 +57,20 @@ def load_settings(path: Path | None, env: Mapping[str, str]) -> Settings:
         "CRITICAL",
     }:
         raise SettingsError("log_level 必须是有效日志级别")
-    return Settings(session.strip(), level.upper())
+    raw_url = env.get("KAMTEN_DATABASE_URL", data.get("database_url", ""))
+    if not isinstance(raw_url, str):
+        raise SettingsError("database_url 必须是字符串")
+    database_url = raw_url.strip() or None
+    if database_url is not None:
+        try:
+            url = urlsplit(database_url)
+            if (
+                url.scheme not in {"postgres", "postgresql"}
+                or not url.hostname
+                or not url.path.strip("/")
+                or url.port == 0
+            ):
+                raise ValueError
+        except ValueError:
+            raise SettingsError("database_url 需要有效的 PostgreSQL 连接地址") from None
+    return Settings(session.strip(), level.upper(), database_url)

@@ -1,0 +1,37 @@
+name: kamten-bot
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: kamten
+      POSTGRES_USER: kamten
+      POSTGRES_PASSWORD: ${KAMTEN_POSTGRES_PASSWORD:?Set KAMTEN_POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:${KAMTEN_POSTGRES_PORT:?Set KAMTEN_POSTGRES_PORT}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "kamten", "-d", "kamten"]
+      interval: 3s
+      timeout: 3s
+      retries: 12
+
+  redis:
+    image: redis:7.4-alpine
+    environment:
+      REDISCLI_AUTH: ${KAMTEN_REDIS_PASSWORD:?Set KAMTEN_REDIS_PASSWORD}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"${REDISCLI_AUTH}\""]
+    ports:
+      - "127.0.0.1:${KAMTEN_REDIS_PORT:?Set KAMTEN_REDIS_PORT}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  postgres-data:
+  redis-data:

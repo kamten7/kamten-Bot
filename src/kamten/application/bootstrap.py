@@ -2,15 +2,19 @@
 
 from kamten.agent.tool_loop import ToolLoop
 from kamten.agent.tools import builtin_tools
-from kamten.application.conversation import Conversation, MemoryStore
+from kamten.application.conversation import Conversation, ConversationStore, MemoryStore
 from kamten.models.offline import OfflineModel
 from kamten.models.routing import ChatProvider
 
 
 def build_conversation(
-    model: ChatProvider | None, *, max_rounds: int, timeout: float
+    model: ChatProvider | None,
+    *,
+    max_rounds: int,
+    timeout: float,
+    store: ConversationStore | None = None,
 ) -> Conversation:
-    """组装模型、内置工具和进程内会话存储。
+    """组装模型、内置工具和会话存储。store 为空时使用进程内历史。
 
     model 为空时使用离线模型。max_rounds 包含最终回复轮次，timeout 以秒计。
     """
@@ -21,4 +25,4 @@ def build_conversation(
         max_rounds=max_rounds,
         timeout=timeout,
     )
-    return Conversation(tools, MemoryStore())
+    return Conversation(tools, store if store is not None else MemoryStore())

@@ -1,0 +1,128 @@
+"""管理 PostgreSQL 连接、数据库迁移与会话历史。"""
+
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import asyncpg
+
+from kamten.application.conversation import Message, Role
+
+RECENT_MESSAGES = 48
+MIGRATIONS = (
+    """
+    CREATE EXTENSION IF NOT EXISTS vector;
+    CREATE TABLE kamten_messages (
+        seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        session_id text NOT NULL,
+        message_id text NOT NULL,
+        role text NOT NULL CHECK (role IN ('user', 'assistant')),
+        content text NOT NULL,
+        created_at timestamptz NOT NULL,
+        UNIQUE (session_id, message_id)
+    );
+    CREATE INDEX kamten_messages_session_seq ON kamten_messages (session_id, seq DESC);
+    """,
+)
+
+
+class StorageError(Exception):
+    """表示数据服务当前无法使用，错误消息不包含连接凭据。"""
+
+
+async def migrate(pool: asyncpg.Pool) -> None:
+    """按顺序应用尚未执行的数据库迁移。"""
+    async with pool.acquire() as connection, connection.transaction():
+        # 多个进程启动时，只有一个进程可以检查并更新数据库结构。
+        await connection.execute("SELECT pg_advisory_xact_lock(70616654)")
+        await connection.execute(
+            "CREATE TABLE IF NOT EXISTS kamten_schema (version integer PRIMARY KEY)"
+        )
+        versions = {
+            row["version"]
+            for row in await connection.fetch("SELECT version FROM kamten_schema")
+        }
+        for version, sql in enumerate(MIGRATIONS, start=1):
+            if version not in versions:
+                await connection.execute(sql)
+                await connection.execute(
+                    "INSERT INTO kamten_schema VALUES ($1)", version
+                )
+
+
+@asynccontextmanager
+async def open_postgres(url: str | None) -> AsyncIterator[asyncpg.Pool | None]:
+    """打开并迁移数据库，离线模式返回 None。离开时关闭所有连接。"""
+    if url is None:
+        yield None
+        return
+    try:
+        async with asyncpg.create_pool(
+            url, min_size=1, max_size=5, timeout=5, command_timeout=8
+        ) as pool:
+            await migrate(pool)
+            yield pool
+    except (
+        asyncpg.PostgresError,
+        OSError,
+        TimeoutError,
+        asyncpg.InterfaceError,
+    ) as exc:
+        raise StorageError("PostgreSQL 连接或操作失败，请检查容器与本地配置") from exc
+
+
+class PostgresStore:
+    """按会话持久化消息，为模型提供有限长度的近期历史。"""
+
+    def __init__(self, pool: asyncpg.Pool) -> None:
+        """使用运行时共享的连接池访问数据。"""
+        self._pool = pool
+
+    async def load(self, session_id: str) -> tuple[Message, ...]:
+        """返回指定会话最近的消息，并恢复原来的时间顺序。"""
+        rows = await self._pool.fetch(
+            """
+            SELECT message_id, role, content, created_at
+            FROM kamten_messages WHERE session_id = $1
+            ORDER BY seq DESC LIMIT $2
+            """,
+            session_id,
+            RECENT_MESSAGES,
+        )
+        return tuple(
+            Message(
+                row["message_id"], Role(row["role"]), row["content"], row["created_at"]
+            )
+            for row in reversed(rows)
+        )
+
+    async def append(self, session_id: str, messages: tuple[Message, ...]) -> None:
+        """在同一事务中保存一轮对话，重复消息编号保留原记录。"""
+        async with self._pool.acquire() as connection, connection.transaction():
+            await connection.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", session_id
+            )
+            await connection.executemany(
+                """
+                INSERT INTO kamten_messages (session_id, message_id, role, content, created_at)
+                VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT (session_id, message_id) DO NOTHING
+                """,
+                [
+                    (
+                        session_id,
+                        message.id,
+                        message.role.value,
+                        message.text,
+                        message.created_at,
+                    )
+                    for message in messages
+                ],
+            )
+
+
+async def check_postgres(url: str) -> None:
+    """验证数据库连通性和 pgvector 扩展，并限制检查时间。"""
+    async with asyncio.timeout(10):
+        async with open_postgres(url) as pool:
+            await pool.fetchval("SELECT 'vector'::regtype::text")

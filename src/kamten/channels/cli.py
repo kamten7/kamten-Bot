@@ -9,10 +9,16 @@ from pathlib import Path
 
 from kamten.application.bootstrap import build_conversation
 from kamten.application.conversation import Conversation, IncomingMessage
-from kamten.channels.qq.runtime import load_qq_settings, run_qq
-from kamten.config.settings import SettingsError, load_settings
+from kamten.channels.qq.runtime import QQSettings, load_qq_settings, run_qq
+from kamten.config.settings import Settings, SettingsError, load_settings
 from kamten.models.client import ModelError
-from kamten.models.routing import configured_router
+from kamten.models.routing import RoutedModel, configured_router
+from kamten.storage.postgres import (
+    PostgresStore,
+    StorageError,
+    check_postgres,
+    open_postgres,
+)
 
 
 async def run_chat(
@@ -34,6 +40,28 @@ async def run_chat(
             print(reply.message.text)
 
 
+async def run_configured(
+    args: argparse.Namespace,
+    settings: Settings,
+    model: RoutedModel | None,
+    qq_settings: QQSettings | None,
+) -> None:
+    """在同一个异步事件循环中组装数据库与会话通道。"""
+    async with open_postgres(settings.database_url) as pool:
+        conversation = build_conversation(
+            model,
+            max_rounds=args.max_rounds,
+            timeout=args.turn_timeout,
+            store=PostgresStore(pool) if pool is not None else None,
+        )
+        if qq_settings is not None:
+            switch = model.switch_preferred if model else lambda: False
+            await run_qq(qq_settings, conversation, switch_model=switch)
+        else:
+            session = settings.session if args.session is None else args.session
+            await run_chat(args.text, session, conversation, offline=model is None)
+
+
 def main(argv: list[str] | None = None) -> int:
     """读取配置并运行选定命令，返回进程退出状态。
 
@@ -44,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     doctor = commands.add_parser("doctor", help="检查运行配置")
     doctor.add_argument("--qq", action="store_true", help="同时检查 OneBot 配置")
+    doctor.add_argument("--storage", action="store_true", help="检查已配置的数据库连接")
     chat = commands.add_parser("chat", help="开始对话")
     chat.add_argument("text", nargs="?")
     chat.add_argument("--session")
@@ -64,6 +93,14 @@ def main(argv: list[str] | None = None) -> int:
 
     logging.basicConfig(level=settings.log_level, format="%(levelname)s %(message)s")
     if args.command == "doctor":
+        if args.storage:
+            if settings.database_url is None:
+                parser.error("未配置持久数据库")
+            try:
+                asyncio.run(check_postgres(settings.database_url))
+            except (StorageError, TimeoutError) as exc:
+                parser.error(str(exc) or "数据库检查超时")
+            print("kamten-Bot PostgreSQL 与 pgvector 正常")
         if qq_settings:
             print("kamten-Bot OneBot 配置正常")
         print("kamten-Bot 模型配置正常" if model else "kamten-Bot 离线配置正常")
@@ -74,18 +111,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--max-rounds 必须在 1 至 20 之间")
         if not math.isfinite(args.turn_timeout) or args.turn_timeout <= 0:
             raise ValueError("--turn-timeout 必须是有限正数")
-        conversation = build_conversation(
-            model, max_rounds=args.max_rounds, timeout=args.turn_timeout
-        )
-        if qq_settings is not None:
-            switch = model.switch_preferred if model else lambda: False
-            asyncio.run(run_qq(qq_settings, conversation, switch_model=switch))
-        else:
-            session = settings.session if args.session is None else args.session
-            asyncio.run(
-                run_chat(args.text, session, conversation, offline=model is None)
-            )
-    except (ValueError, ModelError) as exc:
+        asyncio.run(run_configured(args, settings, model, qq_settings))
+    except (ValueError, ModelError, StorageError) as exc:
         parser.error(str(exc))
     except KeyboardInterrupt:
         return 130
