@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#183431">
+  <title>kamten-Bot</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <div class="workspace">
+    <aside class="sidebar" id="sidebar" aria-label="工作台导航">
+      <div class="identity"><span class="brand-mark" aria-hidden="true">K</span><span>kamten-Bot</span></div>
+      <button class="new-thread" id="new-thread"><span aria-hidden="true">＋</span> 新对话</button>
+      <nav class="nav" aria-label="功能">
+        <button type="button" data-view="chat" aria-current="page"><span class="icon icon-chat" aria-hidden="true"></span> 对话</button>
+        <button type="button" data-view="memory"><span class="icon icon-memory" aria-hidden="true"></span> 记忆</button>
+        <button type="button" data-view="create"><span class="icon icon-create" aria-hidden="true"></span> 创作</button>
+        <button type="button" data-view="settings"><span class="icon icon-settings" aria-hidden="true"></span> 设置</button>
+      </nav>
+      <div class="sidebar-rule"></div>
+      <section class="recent" aria-label="会话历史">
+        <h2>最近对话</h2>
+        <div id="threads"></div>
+      </section>
+      <div class="sidebar-foot"><span class="dot"></span><span id="sidebar-state">本地工作台</span></div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="page-heading">
+          <button class="icon-button mobile-toggle" id="toggle-nav" aria-label="切换导航" aria-controls="sidebar" aria-expanded="false">☰</button>
+          <h1 id="title">新对话</h1>
+        </div>
+        <div class="top-actions">
+          <span class="local-state"><span class="dot"></span> 本地会话</span>
+          <button id="toggle-context" class="context-toggle" aria-controls="context" aria-expanded="false">会话状态</button>
+        </div>
+      </header>
+
+      <div class="notice" id="notice" role="status" hidden></div>
+
+      <section id="chat-view" class="chat-view">
+        <div class="timeline" id="timeline" role="log" aria-label="聊天记录" aria-live="polite">
+          <div class="welcome" id="welcome">
+            <div class="monogram" aria-hidden="true">K</div>
+            <h2 id="greeting">你好，我是 Kamten。</h2>
+            <p>今天想聊点什么？你也可以发张图给我。</p>
+          </div>
+          <div id="messages"></div>
+        </div>
+        <form class="composer-area" id="chat-form">
+          <div id="attachments" class="attachments" aria-label="待发送图片"></div>
+          <div class="composer">
+            <label for="image-input" class="icon-button attachment-button" title="添加图片" aria-label="添加图片"><span class="clip" aria-hidden="true"></span></label>
+            <input class="file-input" id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+            <textarea id="chat-input" rows="1" maxlength="8000" aria-label="消息" placeholder="发一条消息…"></textarea>
+            <button id="send" type="submit" class="send" aria-label="发送" title="发送">↑</button>
+          </div>
+          <div class="composer-help">Enter 发送<span aria-hidden="true"> · </span>Shift + Enter 换行</div>
+        </form>
+      </section>
+
+      <section id="memory-view" class="tool-view" hidden aria-label="记忆">
+        <form id="memory-search" class="inline-form">
+          <label for="memory-query">搜索当前会话的记忆</label>
+          <div><input id="memory-query" type="search" maxlength="500" placeholder="输入关键词"><button class="primary">搜索</button></div>
+        </form>
+        <form id="note-form" class="inline-form">
+          <label for="note-input">添加会话笔记</label>
+          <div><input id="note-input" maxlength="600" placeholder="想让她记住什么？" required><button class="primary">保存</button></div>
+        </form>
+        <div id="memory-list" class="records"></div>
+      </section>
+
+      <section id="create-view" class="tool-view" hidden aria-label="创作">
+        <form id="create-form" class="inline-form">
+          <label for="create-input">你想画什么？</label>
+          <textarea id="create-input" rows="4" maxlength="2000" placeholder="例如：一张暖色系的旅行海报" required></textarea>
+          <label class="upload-field">参考图（可选）<input id="reference-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+          <div><button class="primary" id="create-button">生成图片</button><span id="create-mode" class="muted"></span></div>
+        </form>
+        <div id="create-output" class="creation"></div>
+      </section>
+
+      <section id="settings-view" class="tool-view" hidden aria-label="设置">
+        <div class="settings-list" id="settings-list"></div>
+        <p class="muted">模型与存储配置由本地启动参数和环境变量决定。</p>
+      </section>
+    </main>
+
+    <aside class="context" id="context" aria-label="会话状态">
+      <h2>会话状态</h2>
+      <div class="energy">
+        <div id="energy-label">精力 · 暂无对话</div>
+        <progress id="energy" value="0" max="100" aria-label="当前会话精力"></progress>
+      </div>
+      <div class="connect" id="model-state"><span class="dot"></span><span>正在读取状态</span></div>
+      <div class="context-rule"></div>
+      <div class="context-heading"><h2>本轮记忆</h2><button type="button" id="open-memory" class="link">查看笔记</button></div>
+      <div id="references" class="references"><p class="muted">发送消息后，这里会显示本轮参考的记忆。</p></div>
+    </aside>
+  </div>
+</body>
+</html>

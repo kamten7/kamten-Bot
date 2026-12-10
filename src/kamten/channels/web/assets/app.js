@@ -1,0 +1,379 @@
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const labels = { chat: "新对话", memory: "记忆", create: "创作", settings: "设置" };
+const state = { active: null, view: "chat", threads: [], config: null, files: [], busy: false,
+    opening: null, refs: new Map(), version: 0 };
+
+async function api(path, options = {}) {
+    // 修改类请求由本机网页发起，浏览器自动为上传表单设置边界。
+    const response = await fetch(path, { ...options, headers: { "X-Kamten-Request": "1" } });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "暂时无法完成操作");
+    return data;
+}
+
+function base(thread = state.active) {
+    return "/api/threads/" + encodeURIComponent(thread.id);
+}
+
+function textNode(tag, text, className) {
+    const item = document.createElement(tag);
+    item.textContent = text;
+    if (className) item.className = className;
+    return item;
+}
+
+function notice(message = "", error = false) {
+    const item = $("notice");
+    item.hidden = !message;
+    item.textContent = message;
+    item.classList.toggle("error", error);
+}
+
+function safely(action) {
+    return async (event) => {
+        try { await action(event); }
+        catch (error) { notice(error.message, true); }
+    };
+}
+
+function drawer(id, action, visible) {
+    $(id).classList.toggle("open", visible);
+    $(action).setAttribute("aria-expanded", String(visible));
+}
+
+function title() {
+    $("title").textContent = state.view === "chat" ? state.active?.title || labels.chat : labels[state.view];
+}
+
+function drawThreads() {
+    $("threads").replaceChildren(...state.threads.map((thread) => {
+        const item = textNode("button", thread.title, "thread");
+        item.type = "button";
+        item.title = thread.title;
+        if (thread.id === state.active?.id) item.setAttribute("aria-current", "true");
+        item.addEventListener("click", safely(async () => {
+            drawer("sidebar", "toggle-nav", false);
+            await openThread(thread);
+        }));
+        return item;
+    }));
+}
+
+async function syncThreads() {
+    state.threads = await api("/api/threads");
+    drawThreads();
+}
+
+function drawEnergy(energy) {
+    $("energy-label").textContent = "精力 · " + (energy?.label || "暂无对话");
+    $("energy").value = energy?.percent || 0;
+}
+
+function drawReferences() {
+    const notes = state.refs.get(state.active?.id) || [];
+    $("references").replaceChildren(...(notes.length ? notes.map((note) => textNode("p", note, "memory-card"))
+        : [textNode("p", "发送消息后，这里会显示本轮参考的记忆。", "muted")]));
+}
+
+function row(role, value, waiting = false) {
+    const item = document.createElement("article");
+    item.className = "message " + (role === "user" ? "user" : "assistant") + (waiting ? " waiting" : "");
+    if (role !== "user") {
+        const avatar = textNode("div", state.config?.name?.slice(0, 1) || "K", "avatar");
+        avatar.setAttribute("aria-hidden", "true");
+        item.append(avatar);
+    }
+    const body = document.createElement("div");
+    body.className = "message-body";
+    body.append(textNode("div", value, "bubble"));
+    item.append(body);
+    return item;
+}
+
+function drawMessages(messages) {
+    $("welcome").hidden = messages.length > 0;
+    const rows = messages.map((message) => {
+        const item = row(message.role, message.text);
+        item.dataset.messageId = message.id;
+        return item;
+    });
+    const references = state.refs.get(state.active?.id) || [];
+    if (references.length && rows.length && messages.at(-1).role === "assistant") {
+        const button = textNode("button", "参考记忆", "reference-button");
+        button.type = "button";
+        button.addEventListener("click", () => {
+            drawer("context", "toggle-context", true);
+            $("references").setAttribute("tabindex", "-1");
+            $("references").focus({ preventScroll: true });
+        });
+        rows.at(-1).querySelector(".message-body").append(button);
+    }
+    $("messages").replaceChildren(...rows);
+    $("timeline").scrollTop = $("timeline").scrollHeight;
+}
+
+function show(view) {
+    state.view = view;
+    notice();
+    Object.keys(labels).forEach((key) => { $(key + "-view").hidden = key !== view; });
+    document.querySelectorAll("[data-view]").forEach((nav) => {
+        if (nav.dataset.view === view) nav.setAttribute("aria-current", "page");
+        else nav.removeAttribute("aria-current");
+    });
+    drawer("sidebar", "toggle-nav", false);
+    title();
+}
+
+async function openThread(thread) {
+    state.active = thread;
+    const version = ++state.version;
+    localStorage.setItem("kamten-thread", thread.id);
+    show("chat");
+    drawThreads();
+    drawReferences();
+    drawMessages([]);
+    drawEnergy();
+    const snapshot = await api(base(thread));
+    if (version !== state.version) return;
+    state.active = snapshot.thread;
+    title();
+    drawMessages(snapshot.messages);
+    drawEnergy(snapshot.energy);
+}
+
+async function obtainThread() {
+    if (state.active) return state.active;
+    // 避免同时点击新对话和发送时生成两个空会话。
+    if (!state.opening) {
+        state.opening = api("/api/threads", { method: "POST" }).then(async (thread) => {
+            await openThread(thread);
+            await syncThreads();
+            return thread;
+        }).finally(() => { state.opening = null; });
+    }
+    return state.opening;
+}
+
+function drawFiles() {
+    $("attachments").replaceChildren(...state.files.map((file, index) => {
+        const chip = document.createElement("div");
+        chip.className = "attachment-chip";
+        const remove = textNode("button", "×");
+        remove.type = "button";
+        remove.setAttribute("aria-label", "移除 " + file.name);
+        remove.addEventListener("click", () => {
+            state.files.splice(index, 1);
+            drawFiles();
+        });
+        chip.append(textNode("span", file.name), remove);
+        return chip;
+    }));
+}
+
+function resizeInput() {
+    const field = $("chat-input");
+    // 保持快速输入的单行外观，多行内容可自然展开。
+    field.rows = Math.min(5, Math.max(1, field.value.split("\n").length));
+}
+
+async function sendMessage(event) {
+    event.preventDefault();
+    if (state.busy) return;
+    const field = $("chat-input");
+    const text = field.value.trim();
+    if (!text && !state.files.length) return;
+    const submitted = state.files.slice();
+    state.busy = true;
+    $("send").disabled = true;
+    notice();
+    let preview;
+    let waiting;
+    try {
+        const thread = await obtainThread();
+        const form = new FormData();
+        form.set("text", text);
+        submitted.forEach((file) => form.append("images", file));
+        $("welcome").hidden = true;
+        preview = row("user", text || submitted.map((file) => file.name).join("、"));
+        waiting = row("assistant", "正在回复…", true);
+        $("messages").append(preview, waiting);
+        $("timeline").scrollTop = $("timeline").scrollHeight;
+        const result = await api(base(thread) + "/messages", { method: "POST", body: form });
+        state.refs.set(thread.id, result.references);
+        if (state.active?.id === thread.id) {
+            state.active = result.thread;
+            title();
+            drawReferences();
+            drawEnergy(result.energy);
+            waiting.remove();
+            const currentRows = Array.from($("messages").children);
+            const alreadyLoaded = currentRows.some((item) => item.dataset.messageId === result.reply.id);
+            // 等待期间切换过会话时，重新加载的记录可能已包含这一轮。
+            if (!alreadyLoaded && !preview.isConnected) $("messages").append(preview);
+            const answer = alreadyLoaded
+                ? currentRows.find((item) => item.dataset.messageId === result.reply.id)
+                : row("assistant", result.reply.text);
+            answer.dataset.messageId = result.reply.id;
+            if (result.references.length && !answer.querySelector(".reference-button")) {
+                const button = textNode("button", "参考记忆", "reference-button");
+                button.type = "button";
+                button.addEventListener("click", () => drawer("context", "toggle-context", true));
+                answer.querySelector(".message-body").append(button);
+            }
+            if (!alreadyLoaded) $("messages").append(answer);
+            $("timeline").scrollTop = $("timeline").scrollHeight;
+        } else {
+            waiting.remove();
+        }
+        if (field.value.trim() === text) field.value = "";
+        state.files = state.files.filter((file) => !submitted.includes(file));
+        drawFiles();
+        resizeInput();
+        await syncThreads();
+    } catch (error) {
+        preview?.remove();
+        waiting?.remove();
+        $("welcome").hidden = Boolean($("messages").childElementCount);
+        notice(error.message, true);
+    } finally {
+        state.busy = false;
+        $("send").disabled = false;
+        if (state.view === "chat") field.focus();
+    }
+}
+
+async function refreshMemory(query = "") {
+    const area = $("memory-list");
+    if (!state.config?.persistent) {
+        area.replaceChildren(textNode("p", "使用本地存储配置启动后，可在这里管理记忆。", "muted"));
+        $("note-input").disabled = true;
+        $("note-form").querySelector("button").disabled = true;
+        return;
+    }
+    if (!state.active) {
+        area.replaceChildren(textNode("p", "先开始一段对话，或添加一条笔记。", "muted"));
+        return;
+    }
+    const thread = state.active;
+    const values = await api(base(thread) + "/memory?q=" + encodeURIComponent(query));
+    if (state.active?.id !== thread.id || state.view !== "memory") return;
+    area.replaceChildren(...(values.length ? values.map((item) => {
+        const record = document.createElement("article");
+        record.className = "record";
+        record.append(textNode("header", item.kind === "note" ? "笔记" : "日记"), textNode("div", item.content));
+        return record;
+    }) : [textNode("p", query ? "没有匹配的记忆。" : "这个会话还没有记忆。", "muted")]));
+}
+
+async function navigate(view) {
+    show(view);
+    if (view === "memory") await refreshMemory();
+}
+
+function bind() {
+    $("toggle-nav").addEventListener("click", () => drawer("sidebar", "toggle-nav", !$("sidebar").classList.contains("open")));
+    $("toggle-context").addEventListener("click", () => drawer("context", "toggle-context", !$("context").classList.contains("open")));
+    $("open-memory").addEventListener("click", safely(async () => {
+        drawer("context", "toggle-context", false);
+        await navigate("memory");
+    }));
+    $("new-thread").addEventListener("click", safely(async () => {
+        $("new-thread").disabled = true;
+        try {
+            const thread = await api("/api/threads", { method: "POST" });
+            if (!state.busy) {
+                $("chat-input").value = "";
+                state.files = [];
+                drawFiles();
+                resizeInput();
+            }
+            await openThread(thread);
+            await syncThreads();
+            $("chat-input").focus();
+        } finally { $("new-thread").disabled = false; }
+    }));
+    document.querySelectorAll("[data-view]").forEach((nav) => nav.addEventListener("click", safely(() => navigate(nav.dataset.view))));
+    $("chat-form").addEventListener("submit", sendMessage);
+    $("chat-input").addEventListener("input", resizeInput);
+    $("chat-input").addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+            event.preventDefault();
+            $("chat-form").requestSubmit();
+        }
+    });
+    $("image-input").addEventListener("change", () => {
+        const files = Array.from($("image-input").files);
+        $("image-input").value = "";
+        if (state.files.length + files.length > 3 || files.some((file) => file.size > 8 * 1024 * 1024)) {
+            notice("每轮最多 3 张图片，每张不超过 8 MB。", true);
+            return;
+        }
+        state.files.push(...files);
+        drawFiles();
+        notice();
+    });
+    $("memory-search").addEventListener("submit", safely(async (event) => {
+        event.preventDefault();
+        await refreshMemory($("memory-query").value);
+    }));
+    $("note-form").addEventListener("submit", safely(async (event) => {
+        event.preventDefault();
+        const origin = state.view;
+        const thread = await obtainThread();
+        if (state.view === "chat" && origin === "memory") show("memory");
+        const form = new URLSearchParams({ text: $("note-input").value });
+        await api(base(thread) + "/memory", { method: "POST", body: form });
+        $("note-input").value = "";
+        notice("笔记已保存。");
+        await refreshMemory();
+    }));
+    $("create-form").addEventListener("submit", safely(async (event) => {
+        event.preventDefault();
+        $("create-button").disabled = true;
+        $("create-output").replaceChildren();
+        try {
+            const thread = await obtainThread();
+            show("create");
+            notice("正在生成图片…");
+            const form = new FormData();
+            form.set("text", $("create-input").value);
+            if ($("reference-file").files[0]) form.set("reference", $("reference-file").files[0]);
+            const result = await api(base(thread) + "/images", { method: "POST", body: form });
+            const image = document.createElement("img");
+            image.src = result.url;
+            image.alt = "创作结果";
+            const link = textNode("a", "保存图片");
+            link.href = result.url;
+            link.download = "kamten.jpg";
+            $("create-output").replaceChildren(image, link);
+            notice();
+        } finally { $("create-button").disabled = false; }
+    }));
+}
+
+async function start() {
+    bind();
+    state.config = await api("/api/state");
+    $("greeting").textContent = "你好，我是 " + state.config.name + "。";
+    $("model-state").lastElementChild.textContent = state.config.offline ? "离线模型" : "在线模型已配置";
+    $("model-state").classList.toggle("offline", state.config.offline);
+    $("sidebar-state").textContent = state.config.persistent ? "本地持久化已启用" : "本地临时会话";
+    $("create-mode").textContent = state.config.offlineImages ? "离线预览" : "图像服务已配置";
+    $("settings-list").replaceChildren(...[
+        ["角色", state.config.name],
+        ["聊天模型", state.config.offline ? "离线模型" : "在线模型已配置"],
+        ["会话与记忆", state.config.persistent ? "本地数据库持久化" : "仅保存于当前进程"],
+        ["图像创作", state.config.offlineImages ? "离线预览" : "图像服务已配置"],
+    ].map(([label, value]) => {
+        const item = document.createElement("div");
+        item.className = "setting";
+        item.append(textNode("strong", label), textNode("span", value));
+        return item;
+    }));
+    await syncThreads();
+    const saved = state.threads.find((thread) => thread.id === localStorage.getItem("kamten-thread"));
+    if (saved) await openThread(saved);
+}
+safely(start)();

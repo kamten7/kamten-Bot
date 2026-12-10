@@ -16,5 +16,8 @@ kamten = "kamten.channels.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"kamten.channels.web" = ["assets/*.html", "assets/*.css", "assets/*.js"]
+
 [tool.ruff]
 target-version = "py311"

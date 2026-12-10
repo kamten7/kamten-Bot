@@ -46,6 +46,13 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
                 jobs=jobs,
             )
             async with TestClient(TestServer(panel.application())) as client:
+                document = await client.get("/")
+                self.assertEqual(document.status, 200)
+                self.assertIn("kamten-Bot", await document.text())
+                script = await client.get("/assets/app.js")
+                self.assertEqual(script.status, 200)
+                self.assertIn("sendMessage", await script.text())
+                self.assertEqual((await client.get("/assets/unknown")).status, 404)
                 rejected = await client.post(
                     "/api/threads", headers={**HEADERS, "Origin": "https://other.test"}
                 )

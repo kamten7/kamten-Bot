@@ -16,6 +16,13 @@ kamten-Bot 是一款以知性姐姐为角色的异步 AI 聊天搭子。项目�
 
 交互模式按 Ctrl+D（Windows 上为 Ctrl+Z 后回车）退出。会话历史保存在当前进程内。离线启动后无需模型密钥或网络。
 
+## 本地网页
+
+    kamten web
+    kamten --config kamten.toml web
+
+启动后打开 `http://127.0.0.1:8765`。浏览器可以聊天、上传图片、管理当前会话的笔记并生成图片。传入本地存储配置可在重启后恢复会话。使用 `web --port` 可指定其他本机端口。
+
 ## 连接模型
 
 设置 `KAMTEN_MODEL` 和 `KAMTEN_BASE_URL` 后使用兼容接口。服务要求鉴权时，从本地环境提供 `KAMTEN_API_KEY`。如需备用服务，可设置对应的 `KAMTEN_FALLBACK_MODEL`、`KAMTEN_FALLBACK_BASE_URL` 和 `KAMTEN_FALLBACK_API_KEY`。
