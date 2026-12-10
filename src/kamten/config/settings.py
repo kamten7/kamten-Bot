@@ -1,3 +1,5 @@
+"""读取通用 TOML 配置，并用环境变量覆盖对应字段。"""
+
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -6,16 +8,26 @@ from typing import Any
 
 
 class SettingsError(ValueError):
+    """表示配置文件无法读取、格式无效或字段取值错误。"""
+
     pass
 
 
 @dataclass(frozen=True, slots=True)
 class Settings:
+    """保存通用会话配置和日志输出级别。"""
+
+    # 命令行未指定会话时使用的默认会话标识。
     session: str = "local"
+    # 控制日志输出范围的级别名称。
     log_level: str = "WARNING"
 
 
 def load_settings(path: Path | None, env: Mapping[str, str]) -> Settings:
+    """加载 TOML 配置并应用环境变量覆盖。
+
+    path 为空时使用默认值。校验错误只报告相关字段或文件问题。
+    """
     data: dict[str, Any] = {}
     if path is not None:
         try:

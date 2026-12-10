@@ -1,1 +1,1 @@
-"""Model providers and request routing."""
+"""提供模型客户端、离线回复与主备线路管理。"""

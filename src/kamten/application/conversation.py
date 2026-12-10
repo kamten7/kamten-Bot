@@ -1,3 +1,5 @@
+"""定义跨渠道的会话数据与异步回复流程。"""
+
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -8,62 +10,101 @@ from uuid import uuid4
 
 
 class Role(StrEnum):
+    """区分历史消息来自用户还是助手。"""
+
+    # 用户发送的内容。
     USER = "user"
+    # 助手生成的回复。
     ASSISTANT = "assistant"
 
 
 @dataclass(frozen=True, slots=True)
 class IncomingMessage:
+    """将各渠道的入站文本表示为同一种会话请求。"""
+
+    # 渠道用于隔离历史的会话标识。
     session_id: str
+    # 用户提交的原始文本。
     text: str
+    # 接收消息的渠道名称，例如 cli 或 qq。
     channel: str = "cli"
 
 
 @dataclass(frozen=True, slots=True)
 class Message:
+    """保存会话中一条已编号的消息。"""
+
+    # 消息在应用内部的唯一标识。
     id: str
+    # 消息发送者在会话中的角色。
     role: Role
+    # 当前消息的文本内容。
     text: str
+    # 创建消息的时刻，默认使用 UTC。
     created_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
 class Reply:
+    """携带出站渠道、会话和助手消息。"""
+
+    # 这条回复所属的会话标识。
     session_id: str
+    # 负责发送回复的渠道名称。
     channel: str
+    # 助手生成的消息，包含正文、编号和创建时刻。
     message: Message
 
 
 class ConversationModel(Protocol):
-    async def respond(self, messages: tuple[Message, ...]) -> str: ...
+    """约定会话服务如何请求模型生成文本。"""
+
+    async def respond(self, messages: tuple[Message, ...]) -> str:
+        """根据按时间顺序排列的历史和当前用户消息生成回复。"""
+        ...
 
 
 class ConversationStore(Protocol):
-    async def load(self, session_id: str) -> tuple[Message, ...]: ...
+    """约定会话历史的读取和写入方式。"""
 
-    async def append(self, session_id: str, messages: tuple[Message, ...]) -> None: ...
+    async def load(self, session_id: str) -> tuple[Message, ...]:
+        """按写入顺序读取指定会话的历史。"""
+        ...
+
+    async def append(self, session_id: str, messages: tuple[Message, ...]) -> None:
+        """按给定顺序追加消息。"""
+        ...
 
 
 class MemoryStore:
+    """将历史保存在当前进程中，供各会话独立读取。"""
+
     def __init__(self) -> None:
+        """为不同会话初始化独立的历史记录。"""
         self._sessions: dict[str, tuple[Message, ...]] = {}
 
     async def load(self, session_id: str) -> tuple[Message, ...]:
+        """返回指定会话的消息，首次读取时返回空元组。"""
         return self._sessions.get(session_id, ())
 
     async def append(self, session_id: str, messages: tuple[Message, ...]) -> None:
+        """将一批消息按顺序追加到该会话。"""
         self._sessions[session_id] = self._sessions.get(session_id, ()) + messages
 
 
 def utc_now() -> datetime:
+    """返回带时区信息的当前 UTC 时间。"""
     return datetime.now(UTC)
 
 
 def new_id() -> str:
+    """生成用于标识消息的随机字符串。"""
     return uuid4().hex
 
 
 class Conversation:
+    """串行处理同一会话中的消息，同时允许不同会话独立执行。"""
+
     def __init__(
         self,
         model: ConversationModel,
@@ -72,6 +113,7 @@ class Conversation:
         now: Callable[[], datetime] = utc_now,
         make_id: Callable[[], str] = new_id,
     ) -> None:
+        """绑定模型和历史存储，允许测试注入固定时钟和编号来源。"""
         self._model = model
         self._store = store
         self._now = now
@@ -79,15 +121,21 @@ class Conversation:
         self._locks: dict[str, asyncio.Lock] = {}
 
     def _message(self, role: Role, text: str) -> Message:
+        """按指定角色生成一条带编号和时刻的消息。"""
         return Message(self._make_id(), role, text, self._now())
 
     async def reply(self, incoming: IncomingMessage) -> Reply:
+        """生成回复，并在模型成功后把用户消息与助手回复一并写入历史。
+
+        incoming 指定会话、渠道和文本。会话为空或模型返回空文本时抛出 ValueError。
+        """
         text = incoming.text.strip()
         if not text:
             raise ValueError("消息内容不能为空")
         if not incoming.session_id.strip():
             raise ValueError("会话 ID 不能为空")
 
+        # 同一会话从读取历史到写入回复都持有同一把锁，避免并发消息打乱上下文。
         lock = self._locks.setdefault(incoming.session_id, asyncio.Lock())
         async with lock:
             history = await self._store.load(incoming.session_id)

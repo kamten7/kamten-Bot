@@ -1,14 +1,20 @@
+"""在没有配置远程模型时提供本地聊天和字符统计示例。"""
+
 import json
 
 from kamten.models.client import ModelMessage, ModelResult, ToolCall
 
 
 class OfflineModel:
+    """根据固定规则生成回复，供本地启动与测试使用。"""
+
+    # 日志和模型接口可使用的离线模型名称。
     name = "offline"
 
     async def complete(
         self, messages: tuple[ModelMessage, ...], tools: tuple[dict, ...] = ()
     ) -> ModelResult:
+        """读取最新消息，生成固定回复，或发起字符统计并解读其工具结果。"""
         latest = messages[-1]
         if latest.role == "tool":
             result = json.loads(latest.content or "{}")

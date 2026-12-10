@@ -1,3 +1,5 @@
+"""定义助手可调用的工具、参数校验及结构化结果。"""
+
 import asyncio
 import json
 import math
@@ -18,29 +20,46 @@ MAX_RESULT_CHARS = 16_384
 
 @dataclass(frozen=True, slots=True)
 class Tool:
+    """声明模型可见的工具及其实际执行函数。"""
+
+    # 模型调用工具时使用的名称。
     name: str
+    # 供模型选择工具时阅读的用途说明。
     description: str
+    # 工具参数须符合的 JSON Schema。
     parameters: dict[str, Any]
+    # 接收已校验参数并返回数据的异步函数。
     handler: Callable[[dict[str, Any]], Awaitable[Any]]
+    # 工具单次执行允许的最长时间，单位为秒。
     timeout: float = 3.0
 
 
 @dataclass(frozen=True, slots=True)
 class ToolResult:
+    """表示单次工具调用的返回数据或失败状态。"""
+
+    # 用于把结果关联回模型发起的调用。
     call_id: str
+    # 调用结果状态，例如 ok、timeout 或 permission_denied。
     status: str
+    # 成功时返回的数据。失败时通常为空。
     data: Any = None
 
     def content(self) -> str:
+        """将执行结果编码为可回传给模型的标准 JSON 文本。"""
         return json.dumps(asdict(self), ensure_ascii=True, allow_nan=False)
 
 
 def finite_constant(value: str) -> None:
+    """拒绝 JSON 参数中的 NaN 或无穷大。"""
     raise ValueError("Invalid JSON constant")
 
 
 class ToolRegistry:
+    """按名称保存工具，并在执行前检查权限与参数。"""
+
     def __init__(self, tools: tuple[Tool, ...] = ()) -> None:
+        """注册工具并校验名称、超时和参数结构。"""
         self._tools: dict[str, tuple[Tool, Draft202012Validator]] = {}
         for tool in tools:
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tool.name):
@@ -56,6 +75,7 @@ class ToolRegistry:
             self._tools[tool.name] = (tool, Draft202012Validator(schema))
 
     def describe(self, allowed: frozenset[str]) -> tuple[dict, ...]:
+        """返回允许访问的工具描述和参数约束，供模型选择。"""
         return tuple(
             {
                 "type": "function",
@@ -70,7 +90,13 @@ class ToolRegistry:
         )
 
     async def execute(self, call: ToolCall, allowed: frozenset[str]) -> ToolResult:
+        """检查调用权限和参数，执行工具并返回统一结果。
+
+        未知工具、入参错误、执行超时和异常均由 status 区分。外部取消继续向上传递。
+        """
+
         def result(status: str, data: Any = None) -> ToolResult:
+            """保留原调用编号并构造对应的工具结果。"""
             return ToolResult(call.id, status, data)
 
         entry = self._tools.get(call.name)
@@ -102,10 +128,14 @@ class ToolRegistry:
 
 
 def builtin_tools() -> ToolRegistry:
+    """注册文本字符统计和 UTC 时间查询两项只读工具。"""
+
     async def count_text(arguments: dict[str, Any]) -> dict[str, int]:
+        """返回输入文本的 Unicode 码点数。"""
         return {"characters": len(arguments["text"])}
 
     async def current_time(arguments: dict[str, Any]) -> dict[str, str]:
+        """返回精确到秒的 UTC 时间文本。"""
         return {"utc": datetime.now(UTC).isoformat(timespec="seconds")}
 
     return ToolRegistry(

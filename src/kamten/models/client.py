@@ -1,3 +1,5 @@
+"""封装 OpenAI 兼容请求及模型消息和结果。"""
+
 import asyncio
 import ipaddress
 import json
@@ -22,19 +24,31 @@ MAX_RESPONSE_BYTES = 2_000_000
 
 @dataclass(frozen=True, slots=True)
 class ToolCall:
+    """表示模型请求执行的一项工具调用。"""
+
+    # 模型为该次调用分配的编号。
     id: str
+    # 需要调用的注册工具名称。
     name: str
+    # 未经解析的 JSON 参数文本。
     arguments: str
 
 
 @dataclass(frozen=True, slots=True)
 class ModelMessage:
+    """表示模型上下文中的一条消息或工具结果。"""
+
+    # 消息角色，例如 system、user、assistant 或 tool。
     role: str
+    # 消息正文。仅请求调用工具时可以为空。
     content: str | None = None
+    # 助手这一条消息请求执行的工具清单。
     calls: tuple[ToolCall, ...] = ()
+    # 工具结果对应的原调用编号。
     tool_call_id: str | None = None
 
     def to_wire(self) -> dict:
+        """转换成兼容接口所需的消息字典，并保留工具调用编号。"""
         message: dict = {"role": self.role, "content": self.content}
         if self.calls:
             message["tool_calls"] = [
@@ -52,29 +66,47 @@ class ModelMessage:
 
 @dataclass(frozen=True, slots=True)
 class Usage:
+    """记录服务商返回的输入和输出用量。"""
+
+    # 服务商报告的输入计费单位数。缺失时为空。
     prompt_tokens: int | None = None
+    # 服务商报告的输出计费单位数。缺失时为空。
     completion_tokens: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class ModelResult:
+    """携带模型本轮输出及对应的用量。"""
+
+    # 模型返回的助手消息。
     message: ModelMessage
+    # 该次请求的用量。服务商省略用量时各项为空。
     usage: Usage = Usage()
 
 
 class ModelError(Exception):
+    """统一表示模型配置完成后发生的请求或响应错误。"""
+
     def __init__(self, kind: str, status: int | None = None) -> None:
+        """保存可用于判断重试的错误类别 kind，以及可选的 HTTP 状态码 status。"""
         self.kind = kind
         self.status = status
         super().__init__(f"模型请求失败 ({kind})")
 
 
 class NoRedirects(HTTPRedirectHandler):
+    """拒绝 HTTP 重定向，避免把鉴权信息带往另一个地址。"""
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        """阻止 urllib 为重定向响应创建下一个请求。"""
         return None
 
 
 def complete_request(url: str, key: str, body: bytes, timeout: float) -> bytes:
+    """发送单次兼容接口请求，并限制读取大小和等待时间。
+
+    返回原始响应字节。请求失败时将网络异常转换为不包含请求内容的 ModelError。
+    """
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
@@ -98,6 +130,7 @@ def complete_request(url: str, key: str, body: bytes, timeout: float) -> bytes:
 
 
 def chat_endpoint(base_url: str) -> str:
+    """校验模型服务地址并补齐聊天接口路径。"""
     url = urlsplit(base_url)
     host = url.hostname
     if url.scheme not in {"http", "https"} or not host:
@@ -122,6 +155,7 @@ def chat_endpoint(base_url: str) -> str:
 
 
 def read_result(data: bytes) -> ModelResult:
+    """将兼容接口的第一条候选消息解析为文本、工具调用与用量。"""
     try:
         payload = json.loads(data)
         message = payload["choices"][0]["message"]
@@ -162,6 +196,7 @@ def read_result(data: bytes) -> ModelResult:
 
 
 def conversation_messages(messages: tuple[Message, ...]) -> tuple[ModelMessage, ...]:
+    """给会话历史添加角色设定，再转换为模型输入消息。"""
     return (
         ModelMessage("system", PERSONA),
         *(ModelMessage(message.role.value, message.text) for message in messages),
@@ -169,6 +204,8 @@ def conversation_messages(messages: tuple[Message, ...]) -> tuple[ModelMessage, 
 
 
 class CompatibleModel:
+    """使用统一消息格式调用 OpenAI 兼容聊天服务。"""
+
     def __init__(
         self,
         model: str,
@@ -178,6 +215,7 @@ class CompatibleModel:
         timeout: float = 15.0,
         transport: Callable[[str, str, bytes, float], bytes] = complete_request,
     ) -> None:
+        """保存模型名称、服务地址和鉴权配置，允许注入替代传输函数用于测试。"""
         self.name = model
         self._url = chat_endpoint(base_url)
         self._key = api_key
@@ -187,6 +225,10 @@ class CompatibleModel:
     async def complete(
         self, messages: tuple[ModelMessage, ...], tools: tuple[dict, ...] = ()
     ) -> ModelResult:
+        """提交消息和可用工具，返回模型输出并记录耗时与用量。
+
+        同步网络请求放在线程中执行，避免占用会话的异步事件循环。
+        """
         body = {
             "model": self.name,
             "messages": [message.to_wire() for message in messages],
@@ -225,6 +267,7 @@ class CompatibleModel:
         return result
 
     async def respond(self, messages: tuple[Message, ...]) -> str:
+        """使用会话历史请求纯文本回复，并校验文本是否存在。"""
         result = await self.complete(conversation_messages(messages))
         if not result.message.content:
             raise ModelError("invalid_response")
@@ -234,6 +277,7 @@ class CompatibleModel:
 def configured_model(
     env: Mapping[str, str], *, prefix: str = "KAMTEN_", timeout: float = 15.0
 ) -> CompatibleModel | None:
+    """从指定环境变量前缀读取一个模型配置。未配置名称和地址时返回 None。"""
     model_field = f"{prefix}MODEL"
     url_field = f"{prefix}BASE_URL"
     name = env.get(model_field, "").strip()

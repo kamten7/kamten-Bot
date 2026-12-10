@@ -1,3 +1,5 @@
+"""协调模型、工具和最终回复之间的多轮执行。"""
+
 import asyncio
 import hashlib
 import logging
@@ -15,6 +17,8 @@ LOGGER = logging.getLogger(__name__)
 
 
 class ToolLoop:
+    """在限定的时间和调用次数内完成一次带工具的会话请求。"""
+
     def __init__(
         self,
         model: ChatProvider,
@@ -25,6 +29,10 @@ class ToolLoop:
         timeout: float = 30,
         max_calls: int = 12,
     ) -> None:
+        """绑定模型和工具权限，并校验每次会话请求的执行上限。
+
+        allowed_tools 每次调用时给出当时允许使用的工具名。timeout 的单位为秒。
+        """
         if (
             max_rounds < 1
             or max_calls < 1
@@ -40,6 +48,10 @@ class ToolLoop:
         self._max_calls = max_calls
 
     async def respond(self, messages: tuple[Message, ...]) -> str:
+        """执行一个完整会话请求，返回最终文本并记录结束原因。
+
+        取消会继续向上传递。达到总耗时上限时返回统一的模型超时错误。
+        """
         turn = uuid4().hex
         try:
             async with asyncio.timeout(self._timeout):
@@ -59,8 +71,10 @@ class ToolLoop:
         return answer
 
     async def _respond(self, history: list[ModelMessage], turn: str) -> str:
+        """依次向模型提交上下文、执行工具并回传结果，直至得到回复。"""
         seen: set[str] = set()
         for index in range(1, self._max_rounds + 1):
+            # 最后一轮保留给最终回答，避免调用工具后没有机会读取结果。
             final_round = index == self._max_rounds
             granted = frozenset() if final_round else self._allowed_tools()
             tools = self._registry.describe(granted)
@@ -92,6 +106,7 @@ class ToolLoop:
             history.append(block)
             for call in block.calls:
                 call_ref = hashlib.sha256(call.id.encode()).hexdigest()[:12]
+                # 同时检查模型看到的权限和当前权限，防止工具执行期间权限收回后继续使用。
                 outcome = await self._registry.execute(
                     call, granted & self._allowed_tools()
                 )

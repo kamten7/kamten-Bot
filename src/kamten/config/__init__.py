@@ -1,1 +1,1 @@
-"""Application configuration."""
+"""读取和校验助手的运行配置。"""

@@ -1,1 +1,1 @@
-"""Conversation service and runtime assembly."""
+"""提供会话服务及运行组件的组装入口。"""
