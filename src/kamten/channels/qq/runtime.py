@@ -15,6 +15,7 @@ from kamten.application.conversation import Conversation
 from kamten.channels.qq.chat import QQChat, QQOutbound, QQPolicy
 from kamten.channels.qq.onebot import Event, Gateway, numeric_id
 from kamten.channels.qq.queue import ChatQueue
+from kamten.persona.energy import Persona
 
 LOGGER = logging.getLogger(__name__)
 SOCKET_LOG = logging.Logger("kamten.channels.qq.socket", level=logging.WARNING)
@@ -114,6 +115,7 @@ async def run_qq(
     switch_model: Callable[[], bool],
     debounce: float = 1.0,
     reconnect_delay: float = 1.0,
+    persona: Persona | None = None,
 ) -> None:
     """连接网关并持续接收事件，遇到可恢复的连接故障时等待后重试。
 
@@ -125,6 +127,7 @@ async def run_qq(
         conversation,
         QQOutbound(gateway, file_root=settings.file_root),
         switch_model=switch_model,
+        persona=persona,
     )
     # 队列的生命周期跨越多次连接，重连时仍能识别本进程处理过的事件。
     queue = ChatQueue(app.handle, debounce=debounce)
@@ -132,8 +135,8 @@ async def run_qq(
 
     def on_event(event: Event) -> None:
         """只将通过账号和会话范围检查的事件交给队列。"""
-        if app.policy.accepts(event):
-            queue.submit(event)
+        if app.policy.accepts(event) and queue.submit(event):
+            app.observe(event)
 
     delay = reconnect_delay
     clock = asyncio.get_running_loop().time
@@ -167,3 +170,4 @@ async def run_qq(
             delay = min(delay * 2, 30)
     finally:
         await queue.close()
+        await app.close()

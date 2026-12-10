@@ -180,6 +180,9 @@ class Journal:
             await connection.execute(
                 "DELETE FROM kamten_memory_versions WHERE session_id=$1", session_id
             )
+            await connection.execute(
+                "DELETE FROM kamten_energy WHERE session_id=$1", session_id
+            )
 
 
 class JournalMemory:

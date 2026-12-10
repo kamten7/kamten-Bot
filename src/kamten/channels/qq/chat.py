@@ -18,11 +18,13 @@ from kamten.channels.qq.onebot import (
     Target,
 )
 from kamten.models.client import ModelError
+from kamten.persona.energy import Persona
+from kamten.channels.qq.followup import FollowUps
 
 LOGGER = logging.getLogger(__name__)
 TEXT_LIMIT = 1000
 INPUT_LIMIT = 8000
-COMMANDS = {"/pause", "/resume", "/status", "/model", "/poke", "/send"}
+COMMANDS = {"/pause", "/resume", "/status", "/model", "/poke", "/send", "/quiet"}
 
 
 class QQOutbound:
@@ -127,6 +129,7 @@ class QQChat:
         outbound: QQOutbound,
         *,
         switch_model: Callable[[], bool],
+        persona: Persona | None = None,
     ) -> None:
         """绑定授权范围、会话服务、消息发送和模型切换函数。"""
         self.policy = policy
@@ -134,6 +137,23 @@ class QQChat:
         self._outbound = outbound
         self._switch_model = switch_model
         self._paused = False
+        self._persona = persona
+        self._quiet = False
+        self.followups = (
+            FollowUps(outbound.reply, persona.permits_followup)
+            if persona and persona.options.followup_seconds
+            else None
+        )
+
+    def observe(self, event: Event) -> None:
+        """通知追问计时器有新消息到达，取消同一私聊的旧追问。"""
+        if self.followups is not None:
+            self.followups.observe(event)
+
+    async def close(self) -> None:
+        """关闭所有待发送的追问。"""
+        if self.followups is not None:
+            await self.followups.close()
 
     async def handle(self, batch: tuple[Event, ...]) -> None:
         """处理一批 QQ 事件，将网关操作失败记入日志。"""
@@ -146,6 +166,7 @@ class QQChat:
         """提取批次中的有效上下文，并根据提及、戳一戳和暂停状态决定是否回复。"""
         texts = []
         anchor = None
+        candidate = None
         media = False
         speakers: dict[int, int] = {}
         for event in batch:
@@ -169,6 +190,7 @@ class QQChat:
                 anchor = event
             media |= is_media
             if text:
+                candidate = event
                 if event.target.group_id is not None:
                     speaker = speakers.setdefault(
                         event.target.user_id, len(speakers) + 1
@@ -176,6 +198,20 @@ class QQChat:
                     text = f"成员{speaker}：{text}"
                 texts.append(text)
 
+        proactive = False
+        if (
+            anchor is None
+            and candidate is not None
+            and candidate.target.group_id is not None
+            and self._persona is not None
+            and not self._quiet
+            and not self._paused
+        ):
+            proactive = await self._persona.permits_group(
+                candidate.session, candidate.text
+            )
+            if proactive:
+                anchor = candidate
         if anchor is None or self._paused:
             return
         if not texts:
@@ -185,22 +221,38 @@ class QQChat:
 
         try:
             reply = await self._conversation.reply(
-                IncomingMessage(anchor.session, "\n".join(texts)[-INPUT_LIMIT:], "qq")
+                IncomingMessage(
+                    anchor.session,
+                    "\n".join(texts)[-INPUT_LIMIT:],
+                    "qq",
+                    proactive=proactive,
+                )
             )
         except ModelError:
             await self._outbound.reply(anchor, "我这会儿没接上，稍后再聊好吗？")
             return
         if not self._paused:
             await self._outbound.reply(anchor, reply.message.text)
+            if (
+                not self._quiet
+                and self.followups is not None
+                and reply.message.text.rstrip().endswith(("？", "?"))
+            ):
+                self.followups.schedule(anchor, self._persona.options.followup_seconds)
 
     async def _command(self, event: Event, command: str, argument: str) -> None:
         """执行已经通过权限检查的管理员命令，并反馈执行结果。"""
         if command == "/pause":
             self._paused = True
+            await self.close()
             text = "已暂停聊天。"
         elif command == "/resume":
             self._paused = False
             text = "已恢复聊天。"
+        elif command == "/quiet":
+            self._quiet = True
+            await self.close()
+            text = "已关闭主动接话和延时追问。"
         elif command == "/status":
             state = "暂停" if self._paused else "运行"
             text = f"聊天状态：{state}。待核对投递：{len(self._outbound.unconfirmed)}。"

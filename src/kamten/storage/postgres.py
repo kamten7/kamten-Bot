@@ -46,6 +46,14 @@ MIGRATIONS = (
     ALTER TABLE kamten_memories ADD COLUMN embedding_model text;
     CREATE INDEX kamten_memories_terms ON kamten_memories USING gin (to_tsvector('simple', search_terms));
     """,
+    """
+    CREATE TABLE kamten_energy (
+        session_id text PRIMARY KEY,
+        charge double precision NOT NULL CHECK (charge BETWEEN 0 AND 1),
+        updated_at timestamptz NOT NULL,
+        last_proactive_at timestamptz
+    );
+    """,
 )
 
 

@@ -30,6 +30,8 @@ class IncomingMessage:
     text: str
     # 接收消息的渠道名称，例如 cli 或 qq。
     channel: str = "cli"
+    # 表示这条群消息是否触发了助手主动参与。
+    proactive: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +92,18 @@ class ConversationMemory(Protocol):
         ...
 
 
+class ConversationPersona(Protocol):
+    """约定角色如何提供表达提示并记录消耗的精力。"""
+
+    async def hint(self, session_id: str) -> str:
+        """返回本会话当前适用的角色与表达提示。"""
+        ...
+
+    async def replied(self, session_id: str, proactive: bool) -> None:
+        """记录本轮已回复及其是否属于主动参与。"""
+        ...
+
+
 class MemoryStore:
     """将历史保存在当前进程中，供各会话独立读取。"""
 
@@ -125,12 +139,14 @@ class Conversation:
         store: ConversationStore,
         *,
         memory: ConversationMemory | None = None,
+        persona: ConversationPersona | None = None,
         now: Callable[[], datetime] = utc_now,
         make_id: Callable[[], str] = new_id,
     ) -> None:
         """绑定模型和历史存储，允许测试注入固定时钟和编号来源。"""
         self._model = model
         self._memory = memory
+        self._persona = persona
         self._store = store
         self._now = now
         self._make_id = make_id
@@ -162,12 +178,21 @@ class Conversation:
                 else ""
             )
             # 回忆只参与本轮推理，避免下一轮把回忆重复写进历史。
-            context = (self._message(Role.SYSTEM, memory),) if memory else ()
+            style = (
+                await self._persona.hint(incoming.session_id) if self._persona else ""
+            )
+            context = tuple(
+                self._message(Role.SYSTEM, prompt)
+                for prompt in (style, memory)
+                if prompt
+            )
             answer = await self._model.respond((*context, *history, user))
             if not answer.strip():
                 raise ValueError("模型返回了空回复")
             assistant = self._message(Role.ASSISTANT, answer)
             await self._store.append(incoming.session_id, (user, assistant))
+            if self._persona is not None:
+                await self._persona.replied(incoming.session_id, incoming.proactive)
             if self._memory is not None:
                 await self._memory.after_reply(incoming.session_id)
         return Reply(incoming.session_id, incoming.channel, assistant)

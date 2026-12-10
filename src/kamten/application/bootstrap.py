@@ -5,6 +5,7 @@ from kamten.agent.tools import builtin_tools
 from kamten.application.conversation import (
     Conversation,
     ConversationMemory,
+    ConversationPersona,
     ConversationStore,
     MemoryStore,
 )
@@ -19,6 +20,7 @@ def build_conversation(
     timeout: float,
     store: ConversationStore | None = None,
     memory: ConversationMemory | None = None,
+    persona: ConversationPersona | None = None,
 ) -> Conversation:
     """组装模型、内置工具和会话存储。store 为空时使用进程内历史。
 
@@ -32,5 +34,8 @@ def build_conversation(
         timeout=timeout,
     )
     return Conversation(
-        tools, store if store is not None else MemoryStore(), memory=memory
+        tools,
+        store if store is not None else MemoryStore(),
+        memory=memory,
+        persona=persona,
     )

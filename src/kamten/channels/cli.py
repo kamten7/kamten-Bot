@@ -16,6 +16,12 @@ from kamten.memory.journal import Journal, JournalMemory, maintain_idle
 from kamten.memory.search import MemorySearch
 from kamten.models.client import ModelError
 from kamten.models.routing import RoutedModel, configured_router
+from kamten.persona.energy import (
+    MemoryEnergyStore,
+    Persona,
+    PostgresEnergyStore,
+    load_persona,
+)
 from kamten.storage.cache import open_cache
 from kamten.storage.postgres import (
     PostgresStore,
@@ -61,6 +67,10 @@ async def run_configured(
             if journal is not None
             else None
         )
+        energy_store = (
+            PostgresEnergyStore(pool) if pool is not None else MemoryEnergyStore()
+        )
+        persona = Persona(load_persona(os.environ), energy_store)
         conversation = build_conversation(
             model,
             max_rounds=args.max_rounds,
@@ -69,11 +79,14 @@ async def run_configured(
             memory=JournalMemory(journal, search.context)
             if journal is not None
             else None,
+            persona=persona,
         )
         if qq_settings is not None:
             switch = model.switch_preferred if model else lambda: False
             async with maintain_idle(journal):
-                await run_qq(qq_settings, conversation, switch_model=switch)
+                await run_qq(
+                    qq_settings, conversation, switch_model=switch, persona=persona
+                )
         else:
             session = settings.session if args.session is None else args.session
             await run_chat(args.text, session, conversation, offline=model is None)
