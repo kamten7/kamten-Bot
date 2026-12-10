@@ -40,6 +40,12 @@ MIGRATIONS = (
     CREATE INDEX kamten_memories_scope ON kamten_memories (session_id, kind, created_at DESC);
     CREATE TABLE kamten_memory_versions (session_id text PRIMARY KEY, token text NOT NULL);
     """,
+    """
+    ALTER TABLE kamten_memories ADD COLUMN search_terms text;
+    ALTER TABLE kamten_memories ADD COLUMN embedding vector;
+    ALTER TABLE kamten_memories ADD COLUMN embedding_model text;
+    CREATE INDEX kamten_memories_terms ON kamten_memories USING gin (to_tsvector('simple', search_terms));
+    """,
 )
 
 

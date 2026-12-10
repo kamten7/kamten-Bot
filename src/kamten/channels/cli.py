@@ -11,7 +11,9 @@ from kamten.application.bootstrap import build_conversation
 from kamten.application.conversation import Conversation, IncomingMessage
 from kamten.channels.qq.runtime import QQSettings, load_qq_settings, run_qq
 from kamten.config.settings import Settings, SettingsError, load_settings
+from kamten.memory.embedding import configured_embedder
 from kamten.memory.journal import Journal, JournalMemory, maintain_idle
+from kamten.memory.search import MemorySearch
 from kamten.models.client import ModelError
 from kamten.models.routing import RoutedModel, configured_router
 from kamten.storage.cache import open_cache
@@ -49,14 +51,24 @@ async def run_configured(
     qq_settings: QQSettings | None,
 ) -> None:
     """在同一个异步事件循环中组装数据库与会话通道。"""
-    async with open_postgres(settings.database_url) as pool:
+    async with (
+        open_postgres(settings.database_url) as pool,
+        open_cache(settings.redis_url) as cache,
+    ):
         journal = Journal(pool) if pool is not None else None
+        search = (
+            MemorySearch(journal, configured_embedder(os.environ), cache)
+            if journal is not None
+            else None
+        )
         conversation = build_conversation(
             model,
             max_rounds=args.max_rounds,
             timeout=args.turn_timeout,
             store=PostgresStore(pool) if pool is not None else None,
-            memory=JournalMemory(journal) if journal is not None else None,
+            memory=JournalMemory(journal, search.context)
+            if journal is not None
+            else None,
         )
         if qq_settings is not None:
             switch = model.switch_preferred if model else lambda: False
@@ -72,7 +84,10 @@ async def run_memory(args: argparse.Namespace, settings: Settings) -> None:
     if settings.database_url is None:
         raise StorageError("记忆命令需要配置 PostgreSQL")
     session = args.session or settings.session
-    async with open_postgres(settings.database_url) as pool:
+    async with (
+        open_postgres(settings.database_url) as pool,
+        open_cache(settings.redis_url) as cache,
+    ):
         journal = Journal(pool)
         if args.memory_action == "note":
             await journal.add_note(session, args.text)
@@ -80,6 +95,12 @@ async def run_memory(args: argparse.Namespace, settings: Settings) -> None:
         elif args.memory_action == "list":
             for item in await journal.recent(session):
                 print(f"{item.kind}  {item.content}")
+        elif args.memory_action == "search":
+            search = MemorySearch(journal, configured_embedder(os.environ), cache)
+            for hit in await search.search(session, args.text):
+                print(
+                    f"{hit.item.kind}  {hit.score.total:.4f}  词={hit.score.keyword_rank}  向量={hit.score.semantic_rank}  {hit.item.content}"
+                )
         elif args.yes:
             await journal.forget(session)
             print("已删除该会话的历史和记忆")
@@ -120,9 +141,11 @@ def main(argv: list[str] | None = None) -> int:
     note = actions.add_parser("note", help="保存一条会话笔记")
     note.add_argument("text")
     listing = actions.add_parser("list", help="查看会话记忆")
+    lookup = actions.add_parser("search", help="检索同一会话的长期记忆")
+    lookup.add_argument("text")
     forget = actions.add_parser("forget", help="删除会话历史和记忆")
     forget.add_argument("--yes", action="store_true")
-    for action in (note, listing, forget):
+    for action in (note, listing, lookup, forget):
         action.add_argument("--session")
     for command in (chat, qq):
         command.add_argument("--max-rounds", type=int, default=4)
