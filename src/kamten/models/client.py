@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from kamten.application.conversation import Message
+from kamten.media.images import Picture
 
 PERSONA = (
     "你是一位温和、清醒、有分寸的知性姐姐式聊天搭子。"
@@ -47,9 +48,20 @@ class ModelMessage:
     # 工具结果对应的原调用编号。
     tool_call_id: str | None = None
 
-    def to_wire(self) -> dict:
+    # 原生视觉线路可使用的图片预览。
+    images: tuple[Picture, ...] = ()
+
+    def to_wire(self, *, native_vision: bool = False) -> dict:
         """转换成兼容接口所需的消息字典，并保留工具调用编号。"""
         message: dict = {"role": self.role, "content": self.content}
+        if native_vision and self.role == "user" and self.images:
+            message["content"] = [
+                {"type": "text", "text": self.content or "请查看图片。"},
+                *(
+                    {"type": "image_url", "image_url": {"url": pic.data_url()}}
+                    for pic in self.images
+                ),
+            ]
         if self.calls:
             message["tool_calls"] = [
                 {
@@ -199,7 +211,10 @@ def conversation_messages(messages: tuple[Message, ...]) -> tuple[ModelMessage, 
     """给会话历史添加角色设定，再转换为模型输入消息。"""
     return (
         ModelMessage("system", PERSONA),
-        *(ModelMessage(message.role.value, message.text) for message in messages),
+        *(
+            ModelMessage(message.role.value, message.text, images=message.images)
+            for message in messages
+        ),
     )
 
 
@@ -213,6 +228,7 @@ class CompatibleModel:
         api_key: str = "",
         *,
         timeout: float = 15.0,
+        native_vision: bool = False,
         transport: Callable[[str, str, bytes, float], bytes] = complete_request,
     ) -> None:
         """保存模型名称、服务地址和鉴权配置，允许注入替代传输函数用于测试。"""
@@ -220,6 +236,7 @@ class CompatibleModel:
         self._url = chat_endpoint(base_url)
         self._key = api_key
         self._timeout = timeout
+        self._native_vision = native_vision
         self._transport = transport
 
     async def complete(
@@ -231,7 +248,10 @@ class CompatibleModel:
         """
         body = {
             "model": self.name,
-            "messages": [message.to_wire() for message in messages],
+            "messages": [
+                message.to_wire(native_vision=self._native_vision)
+                for message in messages
+            ],
         }
         if tools:
             body["tools"] = list(tools)
@@ -275,7 +295,11 @@ class CompatibleModel:
 
 
 def configured_model(
-    env: Mapping[str, str], *, prefix: str = "KAMTEN_", timeout: float = 15.0
+    env: Mapping[str, str],
+    *,
+    prefix: str = "KAMTEN_",
+    timeout: float = 15.0,
+    native_vision: bool = False,
 ) -> CompatibleModel | None:
     """从指定环境变量前缀读取一个模型配置。未配置名称和地址时返回 None。"""
     model_field = f"{prefix}MODEL"
@@ -286,4 +310,10 @@ def configured_model(
         return None
     if not name or not base:
         raise ValueError(f"{model_field} 和 {url_field} 必须同时设置")
-    return CompatibleModel(name, base, env.get(f"{prefix}API_KEY", ""), timeout=timeout)
+    return CompatibleModel(
+        name,
+        base,
+        env.get(f"{prefix}API_KEY", ""),
+        timeout=timeout,
+        native_vision=native_vision or env.get(f"{prefix}NATIVE_VISION") == "1",
+    )

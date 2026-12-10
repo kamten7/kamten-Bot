@@ -11,6 +11,8 @@ from kamten.application.bootstrap import build_conversation
 from kamten.application.conversation import Conversation, IncomingMessage
 from kamten.channels.qq.runtime import QQSettings, load_qq_settings, run_qq
 from kamten.config.settings import Settings, SettingsError, load_settings
+from kamten.media.images import IMAGE_BUDGET, PictureCache
+from kamten.media.vision import configured_vision
 from kamten.memory.embedding import configured_embedder
 from kamten.memory.journal import Journal, JournalMemory, maintain_idle
 from kamten.memory.search import MemorySearch
@@ -32,9 +34,25 @@ from kamten.storage.postgres import (
 
 
 async def run_chat(
-    text: str | None, session: str, conversation: Conversation, *, offline: bool
+    text: str | None,
+    session: str,
+    conversation: Conversation,
+    *,
+    offline: bool,
+    image_paths: tuple[Path, ...] = (),
 ) -> None:
     """运行单条消息或交互会话。text 为空时持续读取终端输入。"""
+    if image_paths:
+        if len(image_paths) > IMAGE_BUDGET:
+            raise ValueError("每轮最多处理 3 张图片")
+        cache = PictureCache()
+        pictures = tuple([await cache.load(path) for path in image_paths])
+        text = await configured_vision(os.environ).prepare(text or "", pictures)
+        reply = await conversation.reply(
+            IncomingMessage(session, text, images=pictures)
+        )
+        print(reply.message.text)
+        return
     if text is not None:
         reply = await conversation.reply(IncomingMessage(session, text))
         print(reply.message.text)
@@ -89,7 +107,13 @@ async def run_configured(
                 )
         else:
             session = settings.session if args.session is None else args.session
-            await run_chat(args.text, session, conversation, offline=model is None)
+            await run_chat(
+                args.text,
+                session,
+                conversation,
+                offline=model is None,
+                image_paths=tuple(args.image),
+            )
 
 
 async def run_memory(args: argparse.Namespace, settings: Settings) -> None:
@@ -148,6 +172,9 @@ def main(argv: list[str] | None = None) -> int:
     chat = commands.add_parser("chat", help="开始对话")
     chat.add_argument("text", nargs="?")
     chat.add_argument("--session")
+    chat.add_argument(
+        "--image", type=Path, action="append", default=[], help="附加一张本地图片"
+    )
     qq = commands.add_parser("qq", help="启动 QQ 聊天通道")
     memory = commands.add_parser("memory", help="管理持久记忆")
     actions = memory.add_subparsers(dest="memory_action", required=True)

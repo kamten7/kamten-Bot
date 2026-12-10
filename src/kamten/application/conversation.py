@@ -2,11 +2,13 @@
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Protocol
 from uuid import uuid4
+
+from kamten.media.images import Picture
 
 
 class Role(StrEnum):
@@ -32,6 +34,8 @@ class IncomingMessage:
     channel: str = "cli"
     # 表示这条群消息是否触发了助手主动参与。
     proactive: bool = False
+    # 当前请求的图片预览，只参与本轮处理。
+    images: tuple[Picture, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +50,8 @@ class Message:
     text: str
     # 创建消息的时刻，默认使用 UTC。
     created_at: datetime
+    # 临时用于图片推理，持久历史只存文本。
+    images: tuple[Picture, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,7 +192,10 @@ class Conversation:
                 for prompt in (style, memory)
                 if prompt
             )
-            answer = await self._model.respond((*context, *history, user))
+            model_input = (
+                replace(user, images=incoming.images) if incoming.images else user
+            )
+            answer = await self._model.respond((*context, *history, model_input))
             if not answer.strip():
                 raise ValueError("模型返回了空回复")
             assistant = self._message(Role.ASSISTANT, answer)
