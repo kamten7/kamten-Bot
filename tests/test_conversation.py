@@ -2,7 +2,12 @@ import asyncio
 import unittest
 from datetime import UTC, datetime
 
-from kamten.conversation import Conversation, IncomingMessage, MemoryStore, Role
+from kamten.application.conversation import (
+    Conversation,
+    IncomingMessage,
+    MemoryStore,
+    Role,
+)
 
 
 class RecordingModel:

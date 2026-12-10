@@ -6,10 +6,10 @@ from collections.abc import Callable
 from time import monotonic
 from uuid import uuid4
 
-from kamten.conversation import Message
-from kamten.model import ModelError, ModelMessage, conversation_messages
-from kamten.routing import ChatProvider
-from kamten.tools import ToolRegistry
+from kamten.agent.tools import ToolRegistry
+from kamten.application.conversation import Message
+from kamten.models.client import ModelError, ModelMessage, conversation_messages
+from kamten.models.routing import ChatProvider
 
 LOGGER = logging.getLogger(__name__)
 

@@ -9,7 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from kamten.conversation import Message
+from kamten.application.conversation import Message
 
 PERSONA = (
     "你是 Kamten，一位温和、清醒、有分寸的聊天搭子。"

@@ -3,10 +3,10 @@ import json
 import unittest
 from datetime import UTC, datetime
 
-from kamten.conversation import Message, Role
-from kamten.model import ModelError, ModelMessage, ModelResult, ToolCall
-from kamten.tool_loop import ToolLoop
-from kamten.tools import builtin_tools
+from kamten.agent.tool_loop import ToolLoop
+from kamten.agent.tools import builtin_tools
+from kamten.application.conversation import Message, Role
+from kamten.models.client import ModelError, ModelMessage, ModelResult, ToolCall
 
 USER = (Message("user", Role.USER, "sensitive user text", datetime.now(UTC)),)
 
@@ -43,7 +43,7 @@ class ToolLoopTests(unittest.IsolatedAsyncioTestCase):
             ask(("c", "count_text", '{"text":"你好"}')),
             ModelMessage("assistant", "两个字符"),
         )
-        with self.assertLogs("kamten.tool_loop", level="INFO") as log:
+        with self.assertLogs("kamten.agent.tool_loop", level="INFO") as log:
             self.assertEqual(await loop(runner, max_rounds=3).respond(USER), "两个字符")
         second_request = runner.requests[1][0]
         errors = [json.loads(item.content)["status"] for item in second_request[-2:]]

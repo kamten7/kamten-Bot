@@ -1,8 +1,8 @@
 import asyncio
 import unittest
 
-from kamten.model import ToolCall
-from kamten.tools import Tool, ToolRegistry, builtin_tools
+from kamten.agent.tools import Tool, ToolRegistry, builtin_tools
+from kamten.models.client import ToolCall
 
 
 class ToolTests(unittest.IsolatedAsyncioTestCase):

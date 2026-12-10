@@ -10,7 +10,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-from kamten.model import ToolCall
+from kamten.models.client import ToolCall
 
 MAX_ARGUMENT_CHARS = 16_384
 MAX_RESULT_CHARS = 16_384

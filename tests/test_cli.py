@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
-from kamten.settings import SettingsError, load_settings
+from kamten.config.settings import SettingsError, load_settings
 
 
 class CliTests(unittest.TestCase):

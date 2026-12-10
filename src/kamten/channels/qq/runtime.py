@@ -9,13 +9,13 @@ from urllib.parse import urlsplit
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidHandshake, InvalidStatus, WebSocketException
 
-from kamten.chat_queue import ChatQueue
-from kamten.conversation import Conversation
-from kamten.onebot import Event, Gateway, numeric_id
-from kamten.qq_chat import QQChat, QQOutbound, QQPolicy
+from kamten.application.conversation import Conversation
+from kamten.channels.qq.chat import QQChat, QQOutbound, QQPolicy
+from kamten.channels.qq.onebot import Event, Gateway, numeric_id
+from kamten.channels.qq.queue import ChatQueue
 
 LOGGER = logging.getLogger(__name__)
-SOCKET_LOG = logging.Logger("kamten.qq.socket", level=logging.WARNING)
+SOCKET_LOG = logging.Logger("kamten.channels.qq.socket", level=logging.WARNING)
 
 
 @dataclass(frozen=True, slots=True)

@@ -5,27 +5,12 @@ import math
 import os
 from pathlib import Path
 
-from kamten.conversation import Conversation, IncomingMessage, MemoryStore
-from kamten.model import ModelError
-from kamten.offline import OfflineModel
-from kamten.qq_runtime import load_qq_settings, run_qq
-from kamten.routing import ChatProvider, configured_router
-from kamten.settings import SettingsError, load_settings
-from kamten.tool_loop import ToolLoop
-from kamten.tools import builtin_tools
-
-
-def build_conversation(
-    model: ChatProvider | None, *, max_rounds: int, timeout: float
-) -> Conversation:
-    tools = ToolLoop(
-        model or OfflineModel(),
-        builtin_tools(),
-        lambda: frozenset({"count_text", "current_time"}),
-        max_rounds=max_rounds,
-        timeout=timeout,
-    )
-    return Conversation(tools, MemoryStore())
+from kamten.application.bootstrap import build_conversation
+from kamten.application.conversation import Conversation, IncomingMessage
+from kamten.channels.qq.runtime import load_qq_settings, run_qq
+from kamten.config.settings import SettingsError, load_settings
+from kamten.models.client import ModelError
+from kamten.models.routing import configured_router
 
 
 async def run_chat(

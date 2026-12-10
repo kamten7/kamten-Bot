@@ -1,6 +1,6 @@
 import json
 
-from kamten.model import ModelMessage, ModelResult, ToolCall
+from kamten.models.client import ModelMessage, ModelResult, ToolCall
 
 
 class OfflineModel:

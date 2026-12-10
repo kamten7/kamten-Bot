@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from time import monotonic, time
 
-from kamten.onebot import Event
+from kamten.channels.qq.onebot import Event
 
 LOGGER = logging.getLogger(__name__)
 MAX_SESSIONS = 128

@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from time import monotonic
 from typing import Protocol
 
-from kamten.conversation import Message
-from kamten.model import (
+from kamten.application.conversation import Message
+from kamten.models.client import (
     ModelError,
     ModelMessage,
     ModelResult,

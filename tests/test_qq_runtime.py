@@ -5,8 +5,8 @@ from time import time
 
 from websockets.asyncio.server import serve
 
-from kamten.cli import build_conversation
-from kamten.qq_runtime import load_qq_settings, run_qq
+from kamten.application.bootstrap import build_conversation
+from kamten.channels.qq.runtime import load_qq_settings, run_qq
 
 
 def message(number, text, *, group=False, directed=False):

@@ -1,8 +1,8 @@
 import asyncio
 import unittest
 
-from kamten.model import ModelError, ModelMessage, ModelResult
-from kamten.routing import RoutedModel, configured_router
+from kamten.models.client import ModelError, ModelMessage, ModelResult
+from kamten.models.routing import RoutedModel, configured_router
 
 
 class FakeProvider:

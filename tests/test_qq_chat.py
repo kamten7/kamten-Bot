@@ -2,9 +2,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from kamten.conversation import Conversation, MemoryStore
-from kamten.onebot import DeliveryUnknown, Event, GatewayUnavailable, Segment, Target
-from kamten.qq_chat import QQChat, QQOutbound, QQPolicy
+from kamten.application.conversation import Conversation, MemoryStore
+from kamten.channels.qq.chat import QQChat, QQOutbound, QQPolicy
+from kamten.channels.qq.onebot import (
+    DeliveryUnknown,
+    Event,
+    GatewayUnavailable,
+    Segment,
+    Target,
+)
 
 
 class CapturingModel:

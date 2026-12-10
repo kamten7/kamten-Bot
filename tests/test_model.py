@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from kamten.model import (
+from kamten.models.client import (
     CompatibleModel,
     ModelError,
     ModelMessage,

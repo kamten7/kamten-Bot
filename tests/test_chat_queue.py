@@ -1,8 +1,8 @@
 import asyncio
 import unittest
 
-from kamten.chat_queue import ChatQueue
-from kamten.onebot import Event, Segment, Target
+from kamten.channels.qq.onebot import Event, Segment, Target
+from kamten.channels.qq.queue import ChatQueue
 
 
 def event(identifier, *, group=None, user=22, timestamp=100):

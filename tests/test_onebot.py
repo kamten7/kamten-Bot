@@ -2,7 +2,7 @@ import asyncio
 import json
 import unittest
 
-from kamten.onebot import (
+from kamten.channels.qq.onebot import (
     DeliveryUnknown,
     Gateway,
     GatewayUnavailable,

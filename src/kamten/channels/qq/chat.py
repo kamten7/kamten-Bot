@@ -5,9 +5,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from kamten.conversation import Conversation, IncomingMessage
-from kamten.model import ModelError
-from kamten.onebot import (
+from kamten.application.conversation import Conversation, IncomingMessage
+from kamten.channels.qq.onebot import (
     ActionRejected,
     DeliveryUnknown,
     Event,
@@ -16,6 +15,7 @@ from kamten.onebot import (
     Segment,
     Target,
 )
+from kamten.models.client import ModelError
 
 LOGGER = logging.getLogger(__name__)
 TEXT_LIMIT = 1000
