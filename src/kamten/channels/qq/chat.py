@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import os
 import logging
 from collections import deque
 from collections.abc import Callable
@@ -19,6 +20,9 @@ from kamten.channels.qq.onebot import (
     Target,
 )
 from kamten.models.client import ModelError
+from kamten.media.images import read_file
+from kamten.media.stickers import StickerShelf
+from kamten.memory.embedding import configured_embedder
 from kamten.persona.energy import Persona
 from kamten.channels.qq.followup import FollowUps
 from kamten.channels.qq.media import QQMedia
@@ -188,7 +192,13 @@ class QQChat:
                 continue
             text = event.text
             command = text.split(maxsplit=1)[0] if text else ""
-            if self._media and command in {"/snapshot", "/snapshots", "/forward"}:
+            if self._media and command in {
+                "/snapshot",
+                "/snapshots",
+                "/forward",
+                "/sticker",
+                "/sticker-vote",
+            }:
                 if not self._paused:
                     await self._media_command(
                         event, command, text[len(command) :].strip()
@@ -278,7 +288,27 @@ class QQChat:
 
     async def _media_command(self, event: Event, command: str, query: str) -> None:
         """处理合并转发翻页及本群快照的保存和搜索。"""
-        if command == "/forward":
+        if command in {"/sticker", "/sticker-vote"} and self._media.archive:
+            shelf = StickerShelf(self._media.archive, configured_embedder(os.environ))
+            if command == "/sticker":
+                item = await shelf.pick(event.session, query)
+                if item:
+                    data = await asyncio.to_thread(
+                        read_file, item.path, self._media.archive.root
+                    )
+                    await self._outbound.picture(event, data)
+                    await self._outbound.reply(event, f"素材编号 {item.id}")
+                else:
+                    await self._outbound.reply(event, "没有合适的表情。")
+            else:
+                key, _, value = query.partition(" ")
+                voted = value.strip() in {"1", "-1"} and shelf.vote(
+                    event.session, key, int(value)
+                )
+                await self._outbound.reply(
+                    event, "已记录反馈。" if voted else "此项没有可用的反馈机会。"
+                )
+        elif command == "/forward":
             page = (
                 int(query)
                 if query.isascii() and query.isdecimal() and len(query) <= 2

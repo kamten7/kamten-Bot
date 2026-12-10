@@ -11,6 +11,7 @@ from kamten.application.bootstrap import build_conversation
 from kamten.application.conversation import Conversation, IncomingMessage
 from kamten.channels.qq.runtime import QQSettings, load_qq_settings, run_qq
 from kamten.config.settings import Settings, SettingsError, load_settings
+from kamten.media.commands import register_media, run_media
 from kamten.media.images import IMAGE_BUDGET, PictureCache
 from kamten.media.vision import configured_vision
 from kamten.memory.embedding import configured_embedder
@@ -176,6 +177,7 @@ def main(argv: list[str] | None = None) -> int:
         "--image", type=Path, action="append", default=[], help="附加一张本地图片"
     )
     qq = commands.add_parser("qq", help="启动 QQ 聊天通道")
+    register_media(commands)
     memory = commands.add_parser("memory", help="管理持久记忆")
     actions = memory.add_subparsers(dest="memory_action", required=True)
     note = actions.add_parser("note", help="保存一条会话笔记")
@@ -214,6 +216,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
+        if args.command == "media":
+            asyncio.run(run_media(args, settings.session))
+            return 0
         if args.command == "memory":
             asyncio.run(run_memory(args, settings))
             return 0
