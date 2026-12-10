@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import os
+from uuid import uuid4
 import logging
 from collections import deque
 from collections.abc import Callable
@@ -20,6 +21,8 @@ from kamten.channels.qq.onebot import (
     Target,
 )
 from kamten.models.client import ModelError
+from kamten.media.creation import configured_creator
+from kamten.media.jobs import ImageJobs
 from kamten.media.images import read_file
 from kamten.media.stickers import StickerShelf
 from kamten.memory.embedding import configured_embedder
@@ -198,6 +201,7 @@ class QQChat:
                 "/forward",
                 "/sticker",
                 "/sticker-vote",
+                "/draw",
             }:
                 if not self._paused:
                     await self._media_command(
@@ -288,7 +292,24 @@ class QQChat:
 
     async def _media_command(self, event: Event, command: str, query: str) -> None:
         """处理合并转发翻页及本群快照的保存和搜索。"""
-        if command in {"/sticker", "/sticker-vote"} and self._media.archive:
+        if command == "/draw":
+            if not self.policy.is_admin(event) or not self._media.archive:
+                return
+            jobs = ImageJobs(self._media.archive, configured_creator(os.environ))
+            try:
+                job = await jobs.run(
+                    event.session, str(event.message_id or uuid4().hex), query
+                )
+                if job.output:
+                    data = await asyncio.to_thread(
+                        read_file, job.output, self._media.archive.root
+                    )
+                    await self._outbound.picture(event, data)
+                else:
+                    await self._outbound.reply(event, f"图片作业未完成：{job.state}。")
+            except ValueError as exc:
+                await self._outbound.reply(event, str(exc))
+        elif command in {"/sticker", "/sticker-vote"} and self._media.archive:
             shelf = StickerShelf(self._media.archive, configured_embedder(os.environ))
             if command == "/sticker":
                 item = await shelf.pick(event.session, query)
