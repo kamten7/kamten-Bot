@@ -44,6 +44,12 @@ def register_media(subcommands) -> None:
         actions.add_parser(action).add_argument("id")
 
 
+def export_image(source: Path, destination: Path) -> None:
+    """以独占方式创建导出文件，保留用户已有文件。"""
+    with source.open("rb") as origin, destination.open("xb") as target:
+        shutil.copyfileobj(origin, target)
+
+
 async def run_image_job(args: argparse.Namespace, archive: Archive, scope: str) -> None:
     """提交图像请求、查询作业、取消或导出结果。"""
     jobs = ImageJobs(archive, configured_creator(os.environ))
@@ -53,9 +59,10 @@ async def run_image_job(args: argparse.Namespace, archive: Archive, scope: str) 
         )
         job = await jobs.run(scope, args.id or uuid4().hex, args.text, reference)
         if job.output and args.output:
-            if args.output.exists():
-                raise ValueError("导出目标已存在")
-            await asyncio.to_thread(shutil.copyfile, job.output, args.output)
+            try:
+                await asyncio.to_thread(export_image, job.output, args.output)
+            except FileExistsError:
+                raise ValueError("导出目标已存在") from None
         print(
             job.id,
             job.state,

@@ -99,6 +99,8 @@ class RemoteImageProvider:
             if not data or len(data) > MAX_BYTES:
                 raise ValueError
             return data
+        except TimeoutError:
+            raise
         except HTTPError as exc:
             exc.close()
             raise ValueError("图像服务拒绝了请求") from None

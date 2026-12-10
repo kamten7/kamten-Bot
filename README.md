@@ -33,4 +33,14 @@ kamten-Bot 是一款以知性姐姐为角色的异步 AI 聊天搭子。项目�
     kamten doctor --qq
     kamten qq
 
-私聊即时入队，群聊合并短时间内的消息，被提及时才接话。管理员在私聊中可使用 `/status`、`/pause`、`/resume`、`/model` 和 `/poke`。若 NapCat 与助手能读取同一允许目录，可在本地设置 `KAMTEN_QQ_FILE_ROOT`，再用 `/send 相对路径` 发送文件。图片和富文本可接收，内容理解以后续多模态功能为准。
+私聊即时入队，群聊合并短时间内的消息，被提及时才接话。管理员在私聊中可使用 `/status`、`/pause`、`/resume`、`/model` 和 `/poke`。若 NapCat 与助手能读取同一允许目录，可在本地设置 `KAMTEN_QQ_FILE_ROOT`，再用 `/send 相对路径` 发送文件。图片、富文本和附件可以由网关处理。设置本地环境变量 `KAMTEN_QQ_MEDIA_ROOT` 后，程序只读取 NapCat 在该共享目录内导出的文件。设置 `KAMTEN_MEDIA_ROOT` 后可归档附件和群快照。
+
+## 图片与媒体
+
+    kamten chat "这张图讲了什么？" --image input.jpg
+    kamten media generate "暖色海报" --output preview.jpg
+    kamten media generate "调整成暖色" --reference input.jpg --output edited.jpg
+
+图片理解可使用原生视觉（在对应模型配置设 `KAMTEN_NATIVE_VISION=1` 或 `KAMTEN_FALLBACK_NATIVE_VISION=1`），或独立描述模型（`KAMTEN_VISION_MODEL`、`KAMTEN_VISION_BASE_URL`、`KAMTEN_VISION_API_KEY`）。没有可用视觉模型时，只说明图片格式和尺寸。设置 `KAMTEN_IMAGE_MODEL`、`KAMTEN_IMAGE_BASE_URL` 及服务所需的 `KAMTEN_IMAGE_API_KEY` 后可调用兼容图像服务，离线模式生成标注为本地预览的图片。
+
+在 QQ 可使用 `/snapshot`、`/snapshots 关键词` 保存和搜索本群快照。回复合并转发消息并发送 `/forward 页码` 可翻页。表情素材可通过 `kamten media sticker-import 图片 标签` 导入，在相同会话用 `/sticker 关键词` 选取。管理员私聊可用 `/draw 提示词` 生成图片。

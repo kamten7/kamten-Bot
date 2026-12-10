@@ -23,7 +23,7 @@ from kamten.channels.qq.onebot import (
 from kamten.models.client import ModelError
 from kamten.media.creation import configured_creator
 from kamten.media.jobs import ImageJobs
-from kamten.media.images import read_file
+from kamten.media.images import IMAGE_BUDGET, read_file
 from kamten.media.stickers import StickerShelf
 from kamten.memory.embedding import configured_embedder
 from kamten.persona.energy import Persona
@@ -253,7 +253,22 @@ class QQChat:
             return
         pictures = ()
         if self._media:
-            pictures = await self._media.pictures(anchor) if media else ()
+            if media:
+                # 群内相邻的图片和提问可能来自不同消息，根据授权和顺序收集整批图片。
+                collected = {}
+                for source in batch:
+                    if len(collected) >= IMAGE_BUDGET:
+                        break
+                    if (
+                        source.directed
+                        and self.policy.accepts(source)
+                        and source.session == anchor.session
+                    ):
+                        for item in await self._media.pictures(source):
+                            collected[item.digest] = item
+                            if len(collected) >= IMAGE_BUDGET:
+                                break
+                pictures = tuple(collected.values())
             rich = await self._media.rich(anchor)
             if rich:
                 texts.append(rich)
@@ -298,7 +313,11 @@ class QQChat:
             jobs = ImageJobs(self._media.archive, configured_creator(os.environ))
             try:
                 job = await jobs.run(
-                    event.session, str(event.message_id or uuid4().hex), query
+                    event.session,
+                    str(event.message_id)
+                    if event.message_id is not None
+                    else uuid4().hex,
+                    query,
                 )
                 if job.output:
                     data = await asyncio.to_thread(
