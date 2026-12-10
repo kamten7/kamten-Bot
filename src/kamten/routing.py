@@ -60,6 +60,12 @@ class RoutedModel:
         self._cooldown = cooldown
         self._clock = clock
 
+    def switch_preferred(self) -> bool:
+        if len(self._routes) < 2:
+            return False
+        self._routes = (*self._routes[1:], self._routes[0])
+        return True
+
     async def _attempt(
         self,
         provider: ChatProvider,
