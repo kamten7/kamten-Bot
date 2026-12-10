@@ -54,6 +54,11 @@ MIGRATIONS = (
         last_proactive_at timestamptz
     );
     """,
+    """
+    CREATE TABLE kamten_web_threads (
+        id text PRIMARY KEY, title text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    """,
 )
 
 

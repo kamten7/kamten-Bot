@@ -144,6 +144,15 @@ class Persona:
             min(1.0, stored.charge + hours * 0.22), current, stored.last_proactive_at
         )
 
+    async def status(self, session_id: str) -> dict:
+        """为浏览器返回当前精力百分比和简单状态。"""
+        now = self._now()
+        level = (await self._state(session_id, now)).charge
+        label = (
+            "休息时段" if self._resting(now) else ("偏低" if level < 0.45 else "平稳")
+        )
+        return {"label": label, "percent": round(level * 100)}
+
     async def hint(self, session_id: str) -> str:
         """向模型说明角色身份和本轮回复分寸，低精力时适当简短。"""
         now = self._now()

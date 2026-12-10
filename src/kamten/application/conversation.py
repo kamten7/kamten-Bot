@@ -64,6 +64,18 @@ class Reply:
     channel: str
     # 助手生成的消息，包含正文、编号和创建时刻。
     message: Message
+    # 实际提供给模型的本轮记忆摘录。
+    references: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryContext:
+    """同时提供模型提示和界面可展示的事实摘录。"""
+
+    # 送入模型的记忆提示，空字符串表示无记忆。
+    prompt: str = ""
+    # 该提示包含的具体摘录。
+    references: tuple[str, ...] = ()
 
 
 class ConversationModel(Protocol):
@@ -89,8 +101,8 @@ class ConversationStore(Protocol):
 class ConversationMemory(Protocol):
     """定义对话读取记忆与完成一轮后的处理接口。"""
 
-    async def before_reply(self, session_id: str, text: str) -> str:
-        """返回本会话可供参考的记忆文本。"""
+    async def prepare(self, session_id: str, text: str) -> MemoryContext:
+        """返回本会话可供参考的记忆提示与摘录。"""
         ...
 
     async def after_reply(self, session_id: str) -> None:
@@ -179,9 +191,9 @@ class Conversation:
             history = await self._store.load(incoming.session_id)
             user = self._message(Role.USER, text)
             memory = (
-                await self._memory.before_reply(incoming.session_id, text)
+                await self._memory.prepare(incoming.session_id, text)
                 if self._memory
-                else ""
+                else MemoryContext()
             )
             # 回忆只参与本轮推理，避免下一轮把回忆重复写进历史。
             style = (
@@ -189,7 +201,7 @@ class Conversation:
             )
             context = tuple(
                 self._message(Role.SYSTEM, prompt)
-                for prompt in (style, memory)
+                for prompt in (style, memory.prompt)
                 if prompt
             )
             model_input = (
@@ -204,4 +216,6 @@ class Conversation:
                 await self._persona.replied(incoming.session_id, incoming.proactive)
             if self._memory is not None:
                 await self._memory.after_reply(incoming.session_id)
-        return Reply(incoming.session_id, incoming.channel, assistant)
+        return Reply(
+            incoming.session_id, incoming.channel, assistant, memory.references
+        )

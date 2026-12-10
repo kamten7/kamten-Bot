@@ -8,8 +8,13 @@ import os
 from pathlib import Path
 
 from kamten.application.bootstrap import build_conversation
-from kamten.application.conversation import Conversation, IncomingMessage
+from kamten.application.conversation import Conversation, IncomingMessage, MemoryStore
 from kamten.channels.qq.runtime import QQSettings, load_qq_settings, run_qq
+from kamten.channels.web.history import WebHistory
+from kamten.channels.web.server import WebPanel, serve
+from kamten.media.archive import Archive
+from kamten.media.creation import OfflineImageProvider, configured_creator
+from kamten.media.jobs import ImageJobs
 from kamten.config.settings import Settings, SettingsError, load_settings
 from kamten.media.commands import register_media, run_media
 from kamten.media.images import IMAGE_BUDGET, PictureCache
@@ -90,17 +95,35 @@ async def run_configured(
             PostgresEnergyStore(pool) if pool is not None else MemoryEnergyStore()
         )
         persona = Persona(load_persona(os.environ), energy_store)
+        store = PostgresStore(pool) if pool is not None else MemoryStore()
         conversation = build_conversation(
             model,
             max_rounds=args.max_rounds,
             timeout=args.turn_timeout,
-            store=PostgresStore(pool) if pool is not None else None,
+            store=store,
             memory=JournalMemory(journal, search.context)
             if journal is not None
             else None,
             persona=persona,
         )
-        if qq_settings is not None:
+        if args.command == "web":
+            provider = configured_creator(os.environ)
+            root = Path(os.getenv("KAMTEN_MEDIA_ROOT") or "media-data")
+            panel = WebPanel(
+                WebHistory(pool),
+                store,
+                conversation,
+                persona,
+                configured_vision(os.environ),
+                offline=model is None,
+                journal=journal,
+                search=search,
+                jobs=ImageJobs(Archive(root), provider),
+                offline_images=isinstance(provider, OfflineImageProvider),
+            )
+            async with maintain_idle(journal):
+                await serve(panel, args.port)
+        elif qq_settings is not None:
             switch = model.switch_preferred if model else lambda: False
             async with maintain_idle(journal):
                 await run_qq(
@@ -177,6 +200,8 @@ def main(argv: list[str] | None = None) -> int:
         "--image", type=Path, action="append", default=[], help="附加一张本地图片"
     )
     qq = commands.add_parser("qq", help="启动 QQ 聊天通道")
+    browser = commands.add_parser("web", help="启动本地浏览器界面")
+    browser.add_argument("--port", type=int, default=8765)
     register_media(commands)
     memory = commands.add_parser("memory", help="管理持久记忆")
     actions = memory.add_subparsers(dest="memory_action", required=True)
@@ -189,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
     forget.add_argument("--yes", action="store_true")
     for action in (note, listing, lookup, forget):
         action.add_argument("--session")
-    for command in (chat, qq):
+    for command in (chat, qq, browser):
         command.add_argument("--max-rounds", type=int, default=4)
         command.add_argument("--turn-timeout", type=float, default=30)
 
@@ -222,6 +247,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "memory":
             asyncio.run(run_memory(args, settings))
             return 0
+        if args.command == "web" and not 1 <= args.port <= 65535:
+            raise ValueError("网页端口须在 1 至 65535 之间")
         if not 1 <= args.max_rounds <= 20:
             raise ValueError("--max-rounds 必须在 1 至 20 之间")
         if not math.isfinite(args.turn_timeout) or args.turn_timeout <= 0:
