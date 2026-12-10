@@ -11,6 +11,7 @@ from kamten.application.bootstrap import build_conversation
 from kamten.application.conversation import Conversation, IncomingMessage
 from kamten.channels.qq.runtime import QQSettings, load_qq_settings, run_qq
 from kamten.config.settings import Settings, SettingsError, load_settings
+from kamten.memory.journal import Journal, JournalMemory, maintain_idle
 from kamten.models.client import ModelError
 from kamten.models.routing import RoutedModel, configured_router
 from kamten.storage.cache import open_cache
@@ -49,18 +50,41 @@ async def run_configured(
 ) -> None:
     """在同一个异步事件循环中组装数据库与会话通道。"""
     async with open_postgres(settings.database_url) as pool:
+        journal = Journal(pool) if pool is not None else None
         conversation = build_conversation(
             model,
             max_rounds=args.max_rounds,
             timeout=args.turn_timeout,
             store=PostgresStore(pool) if pool is not None else None,
+            memory=JournalMemory(journal) if journal is not None else None,
         )
         if qq_settings is not None:
             switch = model.switch_preferred if model else lambda: False
-            await run_qq(qq_settings, conversation, switch_model=switch)
+            async with maintain_idle(journal):
+                await run_qq(qq_settings, conversation, switch_model=switch)
         else:
             session = settings.session if args.session is None else args.session
             await run_chat(args.text, session, conversation, offline=model is None)
+
+
+async def run_memory(args: argparse.Namespace, settings: Settings) -> None:
+    """处理本地命令行发起的笔记写入、查看和会话删除。"""
+    if settings.database_url is None:
+        raise StorageError("记忆命令需要配置 PostgreSQL")
+    session = args.session or settings.session
+    async with open_postgres(settings.database_url) as pool:
+        journal = Journal(pool)
+        if args.memory_action == "note":
+            await journal.add_note(session, args.text)
+            print("已保存笔记")
+        elif args.memory_action == "list":
+            for item in await journal.recent(session):
+                print(f"{item.kind}  {item.content}")
+        elif args.yes:
+            await journal.forget(session)
+            print("已删除该会话的历史和记忆")
+        else:
+            raise ValueError("删除会话需要 --yes")
 
 
 async def check_storage(settings: Settings) -> None:
@@ -91,6 +115,15 @@ def main(argv: list[str] | None = None) -> int:
     chat.add_argument("text", nargs="?")
     chat.add_argument("--session")
     qq = commands.add_parser("qq", help="启动 QQ 聊天通道")
+    memory = commands.add_parser("memory", help="管理持久记忆")
+    actions = memory.add_subparsers(dest="memory_action", required=True)
+    note = actions.add_parser("note", help="保存一条会话笔记")
+    note.add_argument("text")
+    listing = actions.add_parser("list", help="查看会话记忆")
+    forget = actions.add_parser("forget", help="删除会话历史和记忆")
+    forget.add_argument("--yes", action="store_true")
+    for action in (note, listing, forget):
+        action.add_argument("--session")
     for command in (chat, qq):
         command.add_argument("--max-rounds", type=int, default=4)
         command.add_argument("--turn-timeout", type=float, default=30)
@@ -118,6 +151,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
+        if args.command == "memory":
+            asyncio.run(run_memory(args, settings))
+            return 0
         if not 1 <= args.max_rounds <= 20:
             raise ValueError("--max-rounds 必须在 1 至 20 之间")
         if not math.isfinite(args.turn_timeout) or args.turn_timeout <= 0:

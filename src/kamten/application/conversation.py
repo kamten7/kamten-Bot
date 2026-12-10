@@ -16,6 +16,8 @@ class Role(StrEnum):
     USER = "user"
     # 助手生成的回复。
     ASSISTANT = "assistant"
+    # 临时提供给模型的上下文说明，不写入会话历史。
+    SYSTEM = "system"
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +78,18 @@ class ConversationStore(Protocol):
         ...
 
 
+class ConversationMemory(Protocol):
+    """定义对话读取记忆与完成一轮后的处理接口。"""
+
+    async def before_reply(self, session_id: str, text: str) -> str:
+        """返回本会话可供参考的记忆文本。"""
+        ...
+
+    async def after_reply(self, session_id: str) -> None:
+        """在消息写入后更新该会话的摘要。"""
+        ...
+
+
 class MemoryStore:
     """将历史保存在当前进程中，供各会话独立读取。"""
 
@@ -110,11 +124,13 @@ class Conversation:
         model: ConversationModel,
         store: ConversationStore,
         *,
+        memory: ConversationMemory | None = None,
         now: Callable[[], datetime] = utc_now,
         make_id: Callable[[], str] = new_id,
     ) -> None:
         """绑定模型和历史存储，允许测试注入固定时钟和编号来源。"""
         self._model = model
+        self._memory = memory
         self._store = store
         self._now = now
         self._make_id = make_id
@@ -140,9 +156,18 @@ class Conversation:
         async with lock:
             history = await self._store.load(incoming.session_id)
             user = self._message(Role.USER, text)
-            answer = await self._model.respond((*history, user))
+            memory = (
+                await self._memory.before_reply(incoming.session_id, text)
+                if self._memory
+                else ""
+            )
+            # 回忆只参与本轮推理，避免下一轮把回忆重复写进历史。
+            context = (self._message(Role.SYSTEM, memory),) if memory else ()
+            answer = await self._model.respond((*context, *history, user))
             if not answer.strip():
                 raise ValueError("模型返回了空回复")
             assistant = self._message(Role.ASSISTANT, answer)
             await self._store.append(incoming.session_id, (user, assistant))
+            if self._memory is not None:
+                await self._memory.after_reply(incoming.session_id)
         return Reply(incoming.session_id, incoming.channel, assistant)

@@ -23,6 +23,23 @@ MIGRATIONS = (
     );
     CREATE INDEX kamten_messages_session_seq ON kamten_messages (session_id, seq DESC);
     """,
+    """
+    CREATE TABLE kamten_memories (
+        id text PRIMARY KEY,
+        session_id text NOT NULL,
+        kind text NOT NULL CHECK (kind IN ('note', 'diary')),
+        content text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        start_seq bigint,
+        end_seq bigint,
+        source_ids text[] NOT NULL DEFAULT '{}',
+        UNIQUE (session_id, end_seq),
+        CHECK ((kind = 'note' AND start_seq IS NULL AND end_seq IS NULL)
+            OR (kind = 'diary' AND start_seq IS NOT NULL AND end_seq IS NOT NULL))
+    );
+    CREATE INDEX kamten_memories_scope ON kamten_memories (session_id, kind, created_at DESC);
+    CREATE TABLE kamten_memory_versions (session_id text PRIMARY KEY, token text NOT NULL);
+    """,
 )
 
 
@@ -71,6 +88,13 @@ async def open_postgres(url: str | None) -> AsyncIterator[asyncpg.Pool | None]:
         raise StorageError("PostgreSQL 连接或操作失败，请检查容器与本地配置") from exc
 
 
+async def lock_session(connection: asyncpg.Connection, session_id: str) -> None:
+    """串行化同一会话的写入、摘要和删除事务。"""
+    await connection.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", session_id
+    )
+
+
 class PostgresStore:
     """按会话持久化消息，为模型提供有限长度的近期历史。"""
 
@@ -99,9 +123,7 @@ class PostgresStore:
     async def append(self, session_id: str, messages: tuple[Message, ...]) -> None:
         """在同一事务中保存一轮对话，重复消息编号保留原记录。"""
         async with self._pool.acquire() as connection, connection.transaction():
-            await connection.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", session_id
-            )
+            await lock_session(connection, session_id)
             await connection.executemany(
                 """
                 INSERT INTO kamten_messages (session_id, message_id, role, content, created_at)
@@ -118,6 +140,16 @@ class PostgresStore:
                     )
                     for message in messages
                 ],
+            )
+
+            await connection.execute(
+                """
+                DELETE FROM kamten_messages WHERE session_id=$1 AND seq < (
+                    SELECT seq FROM kamten_messages WHERE session_id=$1
+                    ORDER BY seq DESC OFFSET 4999 LIMIT 1
+                )
+                """,
+                session_id,
             )
 
 
