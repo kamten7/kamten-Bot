@@ -24,6 +24,15 @@ def numeric_id(value: object) -> int | None:
     return None
 
 
+def read_message_id(value: object) -> int | None:
+    if type(value) is str and len(value) <= 20:
+        if re.fullmatch(r"-?[0-9]+", value):
+            value = int(value)
+    if type(value) is int and -(2**63) <= value < 2**63:
+        return value
+    return None
+
+
 def unescape_cq(text: str, *, parameter: bool = False) -> str:
     if parameter:
         text = text.replace("&#44;", ",")
@@ -122,7 +131,7 @@ def read_event(frame: dict) -> Event | None:
         scope = frame.get("message_type")
         if scope not in ("group", "private") or (scope == "group" and group is None):
             return None
-        message_id = numeric_id(frame.get("message_id"))
+        message_id = read_message_id(frame.get("message_id"))
         if message_id is None:
             return None
         target = Target(user, group if scope == "group" else None)
@@ -202,9 +211,9 @@ class Gateway:
         if socket is None:
             raise GatewayUnavailable
         echo = uuid4().hex
+        frame = json.dumps({"action": action, "params": params, "echo": echo})
         response = asyncio.get_running_loop().create_future()
         self._responses[echo] = response
-        frame = json.dumps({"action": action, "params": params, "echo": echo})
         try:
             try:
                 async with asyncio.timeout(self._timeout):
@@ -215,9 +224,10 @@ class Gateway:
             if result is None:
                 raise DeliveryUnknown(echo)
             code = result.get("retcode")
-            if type(code) is not int:
+            status = result.get("status")
+            if type(code) is not int or status not in ("ok", "failed"):
                 raise DeliveryUnknown(echo)
-            if code != 0 or result.get("status") != "ok":
+            if code != 0 or status != "ok":
                 raise ActionRejected(code)
             data = result.get("data")
             return data if isinstance(data, dict) else {}

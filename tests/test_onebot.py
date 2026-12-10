@@ -95,3 +95,35 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
         finally:
             reader.cancel()
             await asyncio.gather(reader, return_exceptions=True)
+
+    def test_signed_message_id_is_preserved(self):
+        self.assertEqual(read_event(message("-123")).message_id, -123)
+        self.assertEqual(read_event(message(0)).message_id, 0)
+        self.assertIsNone(read_event(message(False)))
+
+    async def test_timeout_and_late_response_do_not_affect_next_call(self):
+        socket = FakeSocket()
+        gateway = Gateway(timeout=0.05)
+        reader = asyncio.create_task(gateway.serve(socket, lambda event: None))
+        try:
+            await asyncio.sleep(0)
+            pending = asyncio.create_task(gateway.call("send_group_msg", {}))
+            expired = await asyncio.wait_for(socket.sent.get(), 1)
+            with self.assertRaises(DeliveryUnknown) as failure:
+                await pending
+            self.assertEqual(failure.exception.echo, expired["echo"])
+
+            later = asyncio.create_task(gateway.call("send_group_msg", {}))
+            current = await asyncio.wait_for(socket.sent.get(), 1)
+            socket.incoming.put_nowait(
+                {"echo": expired["echo"], "retcode": 0, "status": "ok"}
+            )
+            socket.incoming.put_nowait(
+                {"echo": current["echo"], "retcode": 1, "status": "async"}
+            )
+            with self.assertRaises(DeliveryUnknown) as deferred:
+                await later
+            self.assertEqual(deferred.exception.echo, current["echo"])
+        finally:
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
