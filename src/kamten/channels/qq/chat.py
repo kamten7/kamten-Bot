@@ -1,3 +1,5 @@
+"""根据 QQ 会话权限和接话规则处理聊天、命令及消息发送。"""
+
 import asyncio
 import logging
 from collections import deque
@@ -24,17 +26,21 @@ COMMANDS = {"/pause", "/resume", "/status", "/model", "/poke", "/send"}
 
 
 class QQOutbound:
+    """统一执行 QQ 文本、戳一戳和文件发送，并记录待核对结果。"""
+
     def __init__(self, gateway: Gateway, *, file_root: Path | None = None) -> None:
+        """绑定 OneBot 网关和允许发送文件的根目录 file_root。"""
         self._gateway = gateway
         self._file_root = file_root
         self.unconfirmed: deque[tuple[str, str]] = deque(maxlen=128)
 
     async def _send(self, action: str, params: dict) -> dict:
+        """发送一个动作。仅在首次确认未写入请求时尝试一次重发。"""
         try:
             try:
                 return await self._gateway.call(action, params)
             except GatewayUnavailable:
-                # Safe to retry only when the first attempt wrote no frame.
+                # 首次请求尚未写入连接时才重试，避免在发送结果未知时产生重复消息。
                 await asyncio.sleep(0.2)
                 return await self._gateway.call(action, params)
         except DeliveryUnknown as exc:
@@ -45,6 +51,7 @@ class QQOutbound:
             raise
 
     async def reply(self, event: Event, text: str) -> None:
+        """将回复按长度拆分，首段引用触发该回复的原消息。"""
         action, target = destination(event.target, "send", "_msg")
         for start in range(0, len(text), TEXT_LIMIT):
             segments = []
@@ -55,6 +62,7 @@ class QQOutbound:
             await self._send(action, {**target, "message": segments})
 
     async def poke(self, target: Target) -> None:
+        """向指定私聊用户或群成员发送戳一戳。"""
         if target.group_id is None:
             await self._send("friend_poke", {"user_id": target.user_id})
         else:
@@ -63,6 +71,7 @@ class QQOutbound:
             )
 
     async def upload(self, target: Target, requested: str) -> None:
+        """校验相对路径指向允许目录内的普通文件，然后交给网关发送。"""
         if self._file_root is None or not requested or Path(requested).anchor:
             raise ValueError("文件发送需要启用目录，并使用相对路径")
         try:
@@ -76,6 +85,7 @@ class QQOutbound:
 
 
 def destination(target: Target, prefix: str, suffix: str) -> tuple[str, dict]:
+    """根据目标类型生成 OneBot 操作名和用于定位接收者的参数。"""
     if target.group_id is None:
         return f"{prefix}_private{suffix}", {"user_id": target.user_id}
     return f"{prefix}_group{suffix}", {"group_id": target.group_id}
@@ -83,12 +93,19 @@ def destination(target: Target, prefix: str, suffix: str) -> tuple[str, dict]:
 
 @dataclass(frozen=True, slots=True)
 class QQPolicy:
+    """定义机器人接收事件和授予管理权限的账号、私聊和群聊范围。"""
+
+    # 允许处理事件的机器人账号。
     bot_id: int
+    # 允许发起私聊会话的普通账号集合。
     private_users: frozenset[int]
+    # 允许处理消息的群号集合。
     groups: frozenset[int]
+    # 允许在私聊执行管理命令的账号集合。
     admins: frozenset[int]
 
     def accepts(self, event: Event) -> bool:
+        """判断事件是否属于配置的机器人及允许的会话。"""
         if event.bot_id != self.bot_id:
             return False
         if event.target.group_id is not None:
@@ -96,10 +113,13 @@ class QQPolicy:
         return event.target.user_id in (self.private_users | self.admins)
 
     def is_admin(self, event: Event) -> bool:
+        """仅在管理员本人发起私聊时允许执行管理命令。"""
         return event.target.group_id is None and event.target.user_id in self.admins
 
 
 class QQChat:
+    """连接 QQ 事件、管理员命令与通用会话服务。"""
+
     def __init__(
         self,
         policy: QQPolicy,
@@ -108,6 +128,7 @@ class QQChat:
         *,
         switch_model: Callable[[], bool],
     ) -> None:
+        """绑定授权范围、会话服务、消息发送和模型切换函数。"""
         self.policy = policy
         self._conversation = conversation
         self._outbound = outbound
@@ -115,12 +136,14 @@ class QQChat:
         self._paused = False
 
     async def handle(self, batch: tuple[Event, ...]) -> None:
+        """处理一批 QQ 事件，将网关操作失败记入日志。"""
         try:
             await self._handle(batch)
         except (GatewayUnavailable, ActionRejected, DeliveryUnknown) as exc:
             LOGGER.warning("QQ action incomplete error=%s", type(exc).__name__)
 
     async def _handle(self, batch: tuple[Event, ...]) -> None:
+        """提取批次中的有效上下文，并根据提及、戳一戳和暂停状态决定是否回复。"""
         texts = []
         anchor = None
         media = False
@@ -141,6 +164,7 @@ class QQChat:
                 text = "戳了戳你"
             if not (text or is_media):
                 continue
+            # 群内聊天可以提供上下文，由明确提及或戳一戳的事件决定是否发送回复。
             if event.directed or event.kind == "poke":
                 anchor = event
             media |= is_media
@@ -170,6 +194,7 @@ class QQChat:
             await self._outbound.reply(anchor, reply.message.text)
 
     async def _command(self, event: Event, command: str, argument: str) -> None:
+        """执行已经通过权限检查的管理员命令，并反馈执行结果。"""
         if command == "/pause":
             self._paused = True
             text = "已暂停聊天。"

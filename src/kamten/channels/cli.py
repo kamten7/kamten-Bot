@@ -1,3 +1,5 @@
+"""解析命令行参数，并启动配置检查、聊天或 QQ 服务。"""
+
 import argparse
 import asyncio
 import logging
@@ -16,6 +18,7 @@ from kamten.models.routing import configured_router
 async def run_chat(
     text: str | None, session: str, conversation: Conversation, *, offline: bool
 ) -> None:
+    """运行单条消息或交互会话。text 为空时持续读取终端输入。"""
     if text is not None:
         reply = await conversation.reply(IncomingMessage(session, text))
         print(reply.message.text)
@@ -32,6 +35,10 @@ async def run_chat(
 
 
 def main(argv: list[str] | None = None) -> int:
+    """读取配置并运行选定命令，返回进程退出状态。
+
+    argv 为空时使用进程的命令行参数。用户主动中断时返回 130。
+    """
     parser = argparse.ArgumentParser(prog="kamten")
     parser.add_argument("--config", type=Path, help="读取指定的 TOML 配置")
     commands = parser.add_subparsers(dest="command", required=True)

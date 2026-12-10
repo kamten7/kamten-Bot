@@ -1,3 +1,5 @@
+"""校验 QQ 接入参数，维护连接和消息队列的运行状态。"""
+
 import asyncio
 import ipaddress
 import logging
@@ -20,13 +22,20 @@ SOCKET_LOG = logging.Logger("kamten.channels.qq.socket", level=logging.WARNING)
 
 @dataclass(frozen=True, slots=True)
 class QQSettings:
+    """保存 QQ 连接、访问范围和文件发送目录。"""
+
+    # OneBot 正向 WebSocket 服务地址。
     url: str = field(repr=False)
+    # 握手时使用的鉴权令牌。网关未启用鉴权时可为空。
     token: str = field(repr=False)
+    # 允许接入的机器人、私聊、群聊与管理员范围。
     policy: QQPolicy
+    # 允许发送文件的根目录。未设置时关闭文件发送。
     file_root: Path | None = field(default=None, repr=False)
 
 
 def check_url(value: str) -> None:
+    """检查网关地址是否有效，并要求远程连接使用加密 WebSocket。"""
     try:
         url = urlsplit(value)
         if not url.hostname or url.scheme not in {"ws", "wss"} or url.port == 0:
@@ -49,7 +58,10 @@ def check_url(value: str) -> None:
 
 
 def load_qq_settings(env: Mapping[str, str]) -> QQSettings:
+    """从环境变量读取并校验 QQ 接入配置。"""
+
     def ids(name: str) -> frozenset[int]:
+        """解析逗号分隔的账号或群号。未设置时返回空集合。"""
         raw = env.get(name, "").strip()
         if not raw:
             return frozenset()
@@ -88,7 +100,10 @@ def load_qq_settings(env: Mapping[str, str]) -> QQSettings:
 
 
 class DirectConnection(connect):
+    """使用配置指定的地址建立连接，并拒绝握手重定向。"""
+
     def process_redirect(self, exc: Exception) -> Exception:
+        """保留原握手异常，阻止客户端将连接改到重定向地址。"""
         return exc
 
 
@@ -100,6 +115,10 @@ async def run_qq(
     debounce: float = 1.0,
     reconnect_delay: float = 1.0,
 ) -> None:
+    """连接网关并持续接收事件，遇到可恢复的连接故障时等待后重试。
+
+    debounce 和 reconnect_delay 均以秒计。关闭服务时会一并停止消息队列。
+    """
     gateway = Gateway()
     app = QQChat(
         settings.policy,
@@ -107,10 +126,12 @@ async def run_qq(
         QQOutbound(gateway, file_root=settings.file_root),
         switch_model=switch_model,
     )
+    # 队列的生命周期跨越多次连接，重连时仍能识别本进程处理过的事件。
     queue = ChatQueue(app.handle, debounce=debounce)
     headers = {"Authorization": f"Bearer {settings.token}"} if settings.token else None
 
     def on_event(event: Event) -> None:
+        """只将通过账号和会话范围检查的事件交给队列。"""
         if app.policy.accepts(event):
             queue.submit(event)
 

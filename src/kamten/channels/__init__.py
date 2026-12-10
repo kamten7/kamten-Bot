@@ -1,1 +1,1 @@
-"""Chat and command-line adapters."""
+"""提供命令行与在线聊天渠道。"""

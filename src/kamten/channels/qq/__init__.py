@@ -1,1 +1,1 @@
-"""QQ channel and its OneBot transport."""
+"""提供 QQ 会话处理及 OneBot 通信支持。"""
