@@ -293,6 +293,9 @@ def main(argv: list[str] | None = None) -> int:
     release = commands.add_parser("release", help="演示受控候选变更")
     release_actions = release.add_subparsers(dest="release_action", required=True)
     release_actions.add_parser("demo", help="运行正常和失败候选演示")
+    gate = release_actions.add_parser("gate", help="运行发布验证门")
+    gate.add_argument("--project", type=Path, default=Path("."))
+    gate.add_argument("--artifacts", type=Path)
     memory = commands.add_parser("memory", help="管理持久记忆")
     actions = memory.add_subparsers(dest="memory_action", required=True)
     note = actions.add_parser("note", help="保存一条会话笔记")
@@ -335,6 +338,17 @@ def main(argv: list[str] | None = None) -> int:
             asyncio.run(run_tasks(args, settings.database_url, settings.session))
             return 0
         if args.command == "release":
+            if args.release_action == "gate":
+                from kamten.release.gate import ReleaseGate
+
+                report = ReleaseGate(args.project, artifacts=args.artifacts).run()
+                print(json.dumps(report.public(), ensure_ascii=False, indent=2))
+                print(
+                    "发布验证门通过。"
+                    if report.passed
+                    else f"发布验证门未通过：{report.reason}"
+                )
+                return 0 if report.passed else 1
             from kamten.release.demo import run_demo
 
             print("正常候选应通过验证，失败候选应被测试拒绝，随后都回滚到基线。")
