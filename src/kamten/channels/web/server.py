@@ -18,12 +18,16 @@ from kamten.channels.web.creative import creative_router
 from kamten.channels.web.demo import demo_router
 from kamten.channels.web.frames import frame_router
 from kamten.channels.web.routes import WebPanel
+from kamten.channels.web.social import social_router
 from kamten.channels.web.workshop import workshop_router
 from kamten.focus.android import AndroidBridge
 from kamten.focus.modes import FocusDenied
 from kamten.media.images import IMAGE_BUDGET, MAX_BYTES
 from kamten.models.client import ModelError
+from kamten.workshop.events import Events
+from kamten.workshop.github import GitHub
 from kamten.workshop.policy import AdmissionDenied
+from kamten.workshop.publications import DemoPublisher, Publications
 from kamten_ui import ROOT as WEB_ROOT
 
 LOGGER = logging.getLogger(__name__)
@@ -104,7 +108,14 @@ async def index() -> FileResponse:
 
 async def asset(name: str) -> FileResponse:
     """只发行工作台需要的两项静态资源。"""
-    if name not in {"app.js", "focus.js", "frames.js", "style.css", "workshop.js"}:
+    if name not in {
+        "app.js",
+        "focus.js",
+        "frames.js",
+        "style.css",
+        "workshop.js",
+        "workshop-events.js",
+    }:
         raise HTTPException(404)
     return FileResponse(WEB_ROOT / "assets" / name)
 
@@ -112,18 +123,32 @@ async def asset(name: str) -> FileResponse:
 def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
     """使用已装配的服务创建 FastAPI 应用，并按启动方式提供静态资源。"""
 
+    runner = panel.runner
+    events = None
+    publications = None
+    if runner is not None:
+        events = Events(
+            runner,
+            GitHub(
+                os.getenv("KAMTEN_GITHUB_REPOS", ""),
+                os.getenv("KAMTEN_GITHUB_TOKEN", ""),
+            ),
+        )
+        publications = Publications(
+            runner.pool, DemoPublisher(runner.pool), now=runner.workshop.now
+        )
+
     async def expire() -> None:
         """在前端未轮询时也清理过期模式。"""
         while True:
             await asyncio.sleep(min(panel.focus.idle_seconds, 2))
             panel.focus.sweep()
 
-    async def automate() -> None:
-        """接续数据库中的工坊运行，存储暂不可用时稍后重试。"""
-        assert panel.runner is not None
+    async def automate(action: Callable[[], Awaitable[None]]) -> None:
+        """维护相互独立的持久调度循环，临时失败后重试。"""
         while True:
             try:
-                await panel.runner.tick()
+                await action()
             except (
                 asyncpg.PostgresError,
                 asyncpg.InterfaceError,
@@ -137,17 +162,24 @@ def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
     async def lifespan(_app: FastAPI):
         """启动定期清理，并随 HTTP 服务退出。"""
         watchdog = asyncio.create_task(expire())
-        scheduler = (
-            asyncio.create_task(automate()) if panel.runner is not None else None
-        )
+        schedules = []
+        if runner is not None and events is not None and publications is not None:
+            schedules = [
+                asyncio.create_task(automate(action))
+                for action in (
+                    runner.tick,
+                    events.poll_one,
+                    events.dispatch,
+                    publications.drain_one,
+                )
+            ]
         try:
             yield
         finally:
             watchdog.cancel()
-            if scheduler is not None:
-                scheduler.cancel()
-                with suppress(asyncio.CancelledError):
-                    await scheduler
+            for schedule in schedules:
+                schedule.cancel()
+            await asyncio.gather(*schedules, return_exceptions=True)
             with suppress(asyncio.CancelledError):
                 await watchdog
 
@@ -163,8 +195,9 @@ def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, http_error)
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.include_router(panel.router())
-    if panel.runner is not None:
-        app.include_router(workshop_router(panel, panel.runner), prefix="/api")
+    if runner is not None and events is not None and publications is not None:
+        app.include_router(workshop_router(panel, runner), prefix="/api")
+        app.include_router(social_router(panel, events, publications), prefix="/api")
     adb = os.getenv("KAMTEN_FOCUS_ADB")
     android = (
         AndroidBridge(

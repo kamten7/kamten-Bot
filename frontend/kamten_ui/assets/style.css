@@ -139,7 +139,7 @@ progress::-moz-progress-bar { background: #839961; }
 .focus-card textarea, .focus-card input:not([type="file"]) { display: block; width: 100%; }
 .focus-card img, .focus-card video { display: block; margin-top: .75rem; max-width: 100%; border-radius: .4rem; }
 .focus-card pre { max-height: 16rem; overflow: auto; }
-.focus-options input[type="checkbox"] { display: inline; width: auto; }
+.focus-options input[type="checkbox"], #workshop-draft input[type="checkbox"] { display: inline; width: auto; }
 .focus-options input[type="number"] { width: 6rem; }
 #workshop-report pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .demo-board { display: grid; gap: .6rem; margin-bottom: .85rem; padding: .8rem; background: #ecede0; border-radius: .4rem; }

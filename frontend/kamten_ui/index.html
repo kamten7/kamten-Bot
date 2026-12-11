@@ -193,6 +193,28 @@
         </section>
         <div id="workshop-runs" class="records"></div>
         <div id="workshop-report" class="records"></div>
+        <section id="workshop-social" class="focus-card" aria-label="事件和发布">
+          <h2>事件与通知</h2>
+          <div class="focus-row">
+            <button type="button" class="link" id="workshop-fixture-github">重放 GitHub 事件</button>
+            <button type="button" class="link" id="workshop-fixture-qzone">重放 QQ 空间动态</button>
+            <span id="workshop-fixture-result" role="status"></span>
+          </div>
+          <div class="focus-row">
+            <label>已授权 GitHub 仓库 <select id="workshop-repository"></select></label>
+            <button type="button" class="primary" id="workshop-watch">开始监控</button>
+          </div>
+          <p class="muted" id="workshop-watch-info"></p>
+          <div id="workshop-watch-list"></div>
+          <div id="workshop-event-list" class="records"></div>
+          <h2>QQ 空间模拟发布</h2>
+          <form id="workshop-draft">
+            <label>动态正文 <textarea id="workshop-draft-body" rows="3" maxlength="1000" required></textarea></label>
+            <label class="upload-field"><input type="checkbox" id="workshop-draft-fail"> 模拟第一次发布失败</label>
+            <button type="submit" class="primary">保存发布预览</button>
+          </form>
+          <div id="workshop-publications" class="records"></div>
+        </section>
       </section>
 
       <section id="settings-view" class="tool-view" hidden aria-label="设置">

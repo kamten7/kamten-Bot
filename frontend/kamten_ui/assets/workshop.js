@@ -72,6 +72,7 @@ export function bindWorkshop({ api, base, obtainThread, getThread, show, safely,
         el("workshop-unavailable").hidden = available();
         form.hidden = !available();
         el("workshop-start").disabled = !available();
+        el("workshop-social").hidden = !available() || !thread;
         if (!available()) return;
         if (!thread) {
             initialized = null;
@@ -85,6 +86,7 @@ export function bindWorkshop({ api, base, obtainThread, getThread, show, safely,
             initialized = thread.id;
             selectedRun = null;
             el("workshop-report").replaceChildren();
+            el("workshop-fixture-result").textContent = "";
             apply(snapshot.settings);
         }
         el("workshop-unread").textContent = snapshot.unread ? "未读报告 " + snapshot.unread : "";

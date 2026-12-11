@@ -139,6 +139,29 @@ MIGRATIONS = (
     CREATE INDEX kamten_workshop_ingress_run ON kamten_workshop_ingress(run_id);
     CREATE INDEX kamten_workshop_ingress_age ON kamten_workshop_ingress(created_at);
     """,
+    """
+    CREATE TABLE kamten_workshop_watch (
+        scope text NOT NULL, repo text NOT NULL, etag text, next_poll timestamptz NOT NULL,
+        ticket text, error text, PRIMARY KEY(scope,repo)
+    );
+    CREATE TABLE kamten_workshop_events (
+        scope text NOT NULL, source text NOT NULL, target text NOT NULL,
+        event_id text NOT NULL, summary text NOT NULL, created_at timestamptz NOT NULL,
+        read_at timestamptz, run_id text REFERENCES kamten_workshop_runs(id) ON DELETE SET NULL,
+        PRIMARY KEY(scope,source,target,event_id)
+    );
+    CREATE INDEX kamten_workshop_events_scope ON kamten_workshop_events(scope,created_at DESC);
+    CREATE TABLE kamten_qzone_queue (
+        scope text NOT NULL, id text PRIMARY KEY, request_key text NOT NULL, body text NOT NULL,
+        simulate_failure boolean NOT NULL, created_at timestamptz NOT NULL,
+        state text NOT NULL CHECK(state IN ('draft','ready','sending','failed','published','cancelled')),
+        attempts int NOT NULL DEFAULT 0, ticket text, lease_until timestamptz,
+        receipt text, error text, UNIQUE(scope,request_key)
+    );
+    CREATE TABLE kamten_qzone_demo_receipts (
+        id text PRIMARY KEY, account text NOT NULL, body text NOT NULL
+    );
+    """,
 )
 
 

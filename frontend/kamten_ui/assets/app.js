@@ -2,6 +2,7 @@
 
 import { bindFocus } from "./focus.js";
 import { bindWorkshop } from "./workshop.js";
+import { bindWorkshopEvents } from "./workshop-events.js";
 
 const $ = (id) => document.getElementById(id);
 const labels = { chat: "新对话", memory: "记忆", create: "创作", tasks: "任务", focus: "聚焦", workshop: "工坊", settings: "设置" };
@@ -512,4 +513,6 @@ async function start() {
 }
 const focusUI = bindFocus({ api, base, obtainThread, getThread: () => state.active, show, safely, textNode });
 const workshopUI = bindWorkshop({ api, base, obtainThread, getThread: () => state.active, show, safely, textNode, available: () => Boolean(state.config?.workshop) });
+const workshopEvents = bindWorkshopEvents({ api, base, getThread: () => state.active, safely, textNode });
+workshopUI.onEvents(workshopEvents.refresh);
 safely(start)();

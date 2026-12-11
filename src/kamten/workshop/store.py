@@ -120,7 +120,11 @@ class Workshop:
                 request_key,
             )
             if prior is not None:
-                if prompt is not None and prior["prompt"] != prompt.strip():
+                if (
+                    trigger is Trigger.MANUAL
+                    and prompt is not None
+                    and prior["prompt"] != prompt.strip()
+                ):
                     raise ValueError("相同请求编号不能用于不同工作说明")
                 return dict(prior)
             if not settings.enabled or settings.paused:
