@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Annotated
 
@@ -99,8 +100,12 @@ class WebPanel:
         studio: Studio | None = None,
         runner: Runner | None = None,
         debug: "DebugView | None" = None,
+        health: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
-        """绑定已有组件，浏览器仅访问自身的会话范围。"""
+        """绑定已有组件，浏览器仅访问自身的会话范围。
+
+        health 是容器就绪探针使用的依赖检查，失败时由探针返回不可用。
+        """
         self.history, self.store, self.conversation = history, store, conversation
         self.persona, self.vision = persona, vision
         self.offline, self.journal, self.search = offline, journal, search
@@ -111,6 +116,7 @@ class WebPanel:
         self.studio = studio
         self.runner = runner
         self.debug = debug
+        self.health = health
         self.foreground = Foreground(runner) if runner is not None else None
 
     def router(self) -> APIRouter:

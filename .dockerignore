@@ -1,0 +1,13 @@
+.git
+.gitignore
+.venv
+.ruff_cache
+.idea
+docs
+tests
+build
+dist
+media-data
+frontend/node_modules
+frontend/dist
+*.log

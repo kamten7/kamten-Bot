@@ -32,6 +32,8 @@ from kamten_ui import ROOT as WEB_ROOT
 
 LOGGER = logging.getLogger(__name__)
 MAX_FORM = IMAGE_BUDGET * MAX_BYTES + 65536
+# 容器探针等待依赖检查的最长秒数。
+HEALTH_TIMEOUT = 5.0
 INVALID_INPUT = "输入无法处理，请检查文本、图片格式或大小"
 CONTENT_POLICY = (
     "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; "
@@ -124,6 +126,20 @@ async def asset(name: str) -> FileResponse:
 def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
     """使用已装配的服务创建 FastAPI 应用，并按启动方式提供静态资源。"""
 
+    async def livez() -> JSONResponse:
+        """存活探针不依赖外部服务，只确认进程可以响应。"""
+        return JSONResponse({"status": "alive"})
+
+    async def healthz() -> JSONResponse:
+        """就绪探针检查已配置的数据库和缓存，错误细节只写日志。"""
+        try:
+            if panel.health is not None:
+                await asyncio.wait_for(panel.health(), HEALTH_TIMEOUT)
+        except Exception as exc:
+            LOGGER.warning("健康检查失败，错误类型为 %s", type(exc).__name__)
+            return JSONResponse({"status": "unavailable"}, 503)
+        return JSONResponse({"status": "ok"})
+
     runner = panel.runner
     events = None
     publications = None
@@ -214,6 +230,8 @@ def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
     app.middleware("http")(browser_boundary)
     app.add_exception_handler(StarletteHTTPException, http_error)
     app.add_exception_handler(RequestValidationError, invalid_request)
+    app.add_api_route("/livez", livez, methods=["GET"], include_in_schema=False)
+    app.add_api_route("/healthz", healthz, methods=["GET"], include_in_schema=False)
     app.include_router(panel.router())
     if panel.debug is not None:
         app.include_router(panel.debug.router(), prefix="/api")
@@ -240,11 +258,20 @@ def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
     return app
 
 
-async def serve(panel: WebPanel, port: int, *, serve_assets: bool = True) -> None:
-    """在应用服务所在的异步事件循环中运行本机 Uvicorn 服务。"""
+async def serve(
+    panel: WebPanel,
+    port: int,
+    *,
+    host: str = "127.0.0.1",
+    serve_assets: bool = True,
+) -> None:
+    """在应用服务所在的异步事件循环中运行本机 Uvicorn 服务。
+
+    host 默认只监听回环地址；容器部署时可显式设置为 0.0.0.0。
+    """
     config = Config(
         create_app(panel, serve_assets=serve_assets),
-        host="127.0.0.1",
+        host=host,
         port=port,
         log_level="info",
         access_log=False,

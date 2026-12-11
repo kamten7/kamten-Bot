@@ -1,5 +1,31 @@
 name: kamten-bot
 
+# API 与 worker 共用镜像和连接配置，只有启动命令不同。
+x-app: &kamten-app
+  build: .
+  image: kamten-bot:local
+  restart: unless-stopped
+  environment: &kamten-env
+    KAMTEN_DATABASE_URL: postgresql://kamten:${KAMTEN_POSTGRES_PASSWORD}@postgres:5432/kamten
+    KAMTEN_REDIS_URL: redis://:${KAMTEN_REDIS_PASSWORD}@redis:6379/0
+    KAMTEN_MEDIA_ROOT: /data/media
+    KAMTEN_LOG_LEVEL: ${KAMTEN_LOG_LEVEL:-INFO}
+    KAMTEN_MODEL: ${KAMTEN_MODEL:-}
+    KAMTEN_BASE_URL: ${KAMTEN_BASE_URL:-}
+    KAMTEN_API_KEY: ${KAMTEN_API_KEY:-}
+    KAMTEN_FALLBACK_MODEL: ${KAMTEN_FALLBACK_MODEL:-}
+    KAMTEN_FALLBACK_BASE_URL: ${KAMTEN_FALLBACK_BASE_URL:-}
+    KAMTEN_FALLBACK_API_KEY: ${KAMTEN_FALLBACK_API_KEY:-}
+    KAMTEN_GITHUB_REPOS: ${KAMTEN_GITHUB_REPOS:-}
+    KAMTEN_GITHUB_TOKEN: ${KAMTEN_GITHUB_TOKEN:-}
+    KAMTEN_TRACE_RETENTION_DAYS: ${KAMTEN_TRACE_RETENTION_DAYS:-7}
+    KAMTEN_DEBUG_EXPORT: ${KAMTEN_DEBUG_EXPORT:-1}
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -32,6 +58,36 @@ services:
       timeout: 3s
       retries: 12
 
+  api:
+    <<: *kamten-app
+    profiles: ["app"]
+    command: ["python", "-m", "kamten", "web", "--port", "8765"]
+    environment:
+      <<: *kamten-env
+      KAMTEN_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:${KAMTEN_API_PORT:-8765}:8765"
+    volumes:
+      - media-data:/data/media
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  worker:
+    <<: *kamten-app
+    profiles: ["app"]
+    command: ["python", "-m", "kamten", "worker", "--concurrency", "2"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "kamten", "doctor", "--storage"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
 volumes:
   postgres-data:
   redis-data:
+  media-data:

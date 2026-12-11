@@ -140,6 +140,14 @@ async def run_configured(
             archive = Archive(root)
             jobs = ImageJobs(archive, provider)
             history = WebHistory(pool)
+
+            async def ready() -> None:
+                """检查容器部署是否已经连上数据库与缓存。"""
+                if pool is not None:
+                    await pool.fetchval("SELECT 1")
+                if cache is not None:
+                    await cache.check()
+
             debug = DebugView(
                 history,
                 store,
@@ -168,9 +176,18 @@ async def run_configured(
                 tasks=tasks,
                 focus=focus,
                 debug=debug,
+                health=ready,
             )
             async with maintain_idle(journal):
-                await serve(panel, args.port, serve_assets=args.command == "web")
+                host = os.getenv("KAMTEN_HOST", "127.0.0.1").strip()
+                if host not in {"127.0.0.1", "0.0.0.0"}:
+                    raise ValueError("KAMTEN_HOST 只支持 127.0.0.1 或 0.0.0.0")
+                await serve(
+                    panel,
+                    args.port,
+                    host=host,
+                    serve_assets=args.command == "web",
+                )
         elif qq_settings is not None:
             switch = model.switch_preferred if model else lambda: False
             async with maintain_idle(journal):

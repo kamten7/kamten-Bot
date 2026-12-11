@@ -38,6 +38,32 @@ kamten-Bot 是一款以知性姐姐为角色的异步 AI 聊天搭子。项目�
 
 如需单进程运行网页，可执行 `python -m kamten --config kamten.toml web`，再打开 `http://127.0.0.1:8765/`。
 
+## 容器部署
+
+默认的 `docker compose up -d --wait` 仍只启动 PostgreSQL 和 Redis，方便本机开发。完整服务使用 `app` 配置：
+
+    docker compose --profile app up -d --build --wait
+
+该命令构建同一个镜像并启动网页 API（http://127.0.0.1:8765/）与独立 worker。数据库和 Redis 数据保存在 `kamten-bot_postgres-data`、`kamten-bot_redis-data` 卷，媒体保存在 `kamten-bot_media-data`。模型、GitHub 等可选配置从本地 `.env` 读取，未填写时使用离线模式。
+
+健康检查：
+
+    curl -fsS http://127.0.0.1:8765/healthz
+    curl -fsS http://127.0.0.1:8765/livez
+
+`/healthz` 检查数据库和缓存，`/livez` 只检查进程。容器内使用 `KAMTEN_HOST=0.0.0.0`，端口仍只映射到本机回环地址。数据库迁移在 API 和 worker 启动时自动执行，多个进程通过数据库锁串行应用。
+
+备份与恢复建议在维护窗口停止写入：
+
+    docker compose exec -T postgres pg_dump -U kamten kamten > kamten-backup.sql
+    docker compose exec -T postgres psql -U kamten kamten < kamten-backup.sql
+
+回滚时保留当前镜像为 `kamten-bot:previous`，检出上一个已验证的提交并重新构建：
+
+    docker tag kamten-bot:local kamten-bot:previous
+    git checkout <上一个已验证提交>
+    docker compose --profile app up -d --build --wait
+
 ## 聚焦工作台
 
 启动前后端后，在左侧打开「聚焦」。选择一个模式并点「进入」。
