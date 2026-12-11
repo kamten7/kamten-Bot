@@ -12,31 +12,52 @@ kamten-Bot 是一款以知性姐姐为角色的异步 AI 聊天搭子。项目�
     kamten chat "你好"
     kamten chat "统计字符：你好"
     kamten chat
+    python -m pip install -e ".[test]"
     python -m unittest discover -s tests -v
 
 交互模式按 Ctrl+D（Windows 上为 Ctrl+Z 后回车）退出。会话历史保存在当前进程内。离线启动后无需模型密钥或网络。
 
-## 本地网页
+## 前后端联调
 
-    kamten web
-    kamten --config kamten.toml web
+后端用 FastAPI 和 Uvicorn，在项目根目录启动，默认监听本机 8766 端口。打开 Docker Desktop 后执行以下命令。
 
-启动后打开 `http://127.0.0.1:8765`。浏览器可以聊天、上传图片、管理当前会话的笔记并生成图片。传入本地存储配置可在重启后恢复会话。使用 `web --port` 可指定其他本机端口。
+    docker compose up -d --wait
+    python -m kamten --config kamten.toml api
+
+后端启动后可访问 http://127.0.0.1:8766/docs 查看接口。使用 Swagger UI 发送写请求时，在请求头字段 X-Kamten-Request 填 1。
+
+也可以在 PyCharm 直接运行 `src/kamten/__main__.py`，使用根目录的本地配置启动后端。只体验离线聊天时可执行 `python -m kamten api`。
+
+前端需要 Node.js 20.19+（20 系列）或 22.12+。在第二个终端从项目根目录执行以下命令。
+
+    cd frontend
+    npm ci
+    npm run dev
+
+浏览器打开 `http://127.0.0.1:5176/`。前端会把 `/api` 请求转发给本机后端。首次安装依赖后，日常运行 `npm run dev` 即可。
+
+如需单进程运行网页，可执行 `python -m kamten --config kamten.toml web`，再打开 `http://127.0.0.1:8765/`。
 
 ## 后台任务
 
 后台任务使用同一 PostgreSQL，并由单独进程执行。先用本地存储配置启动执行器，再打开网页提交任务。
 
     kamten --config kamten.toml worker --concurrency 2
-    kamten --config kamten.toml web
 
-在网页左侧打开「任务」。首次联调保留「使用 8 秒联调任务」勾选。提交后可切回对话，稍后查看状态记录和下载文本报告。命令行可用 `task submit`、`task list`、`task status`、`task result`、`task cancel` 和 `task inbox`。已查看的通知可用 `task ack` 确认。
+按上面的方式启动前后端，再在网页左侧打开「任务」。首次联调保留「使用 8 秒联调任务」勾选。提交后可切回对话，稍后查看状态记录和下载文本报告。命令行可用 `task submit`、`task list`、`task status`、`task result`、`task cancel` 和 `task inbox`。已查看的通知可用 `task ack` 确认。
 
 QQ 白名单会话可用 `/task submit 内容`、`/task list`、`/task status 任务号` 和 `/task cancel 任务号`。发送后无法确认的通知可从任务详情核对，程序保留结果供查询。
 
 ## 连接模型
 
-设置 `KAMTEN_MODEL` 和 `KAMTEN_BASE_URL` 后使用兼容接口。服务要求鉴权时，从本地环境提供 `KAMTEN_API_KEY`。如需备用服务，可设置对应的 `KAMTEN_FALLBACK_MODEL`、`KAMTEN_FALLBACK_BASE_URL` 和 `KAMTEN_FALLBACK_API_KEY`。
+在本地 `kamten.toml` 末尾填写 OpenAI 兼容服务的连接信息，启动后端时会读取该配置。
+
+    [model]
+    name = "你的模型名称"
+    base_url = "https://example.invalid/v1"
+    api_key = "你的 API Key"
+
+对应的环境变量 `KAMTEN_MODEL`、`KAMTEN_BASE_URL` 和 `KAMTEN_API_KEY` 可以逐项覆盖文件设置。如需备用服务，可设置 `KAMTEN_FALLBACK_MODEL`、`KAMTEN_FALLBACK_BASE_URL` 和 `KAMTEN_FALLBACK_API_KEY`。
 
 `kamten doctor` 检查配置格式。发起一轮聊天可以验证与模型服务的连接及鉴权。
 

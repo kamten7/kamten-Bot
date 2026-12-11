@@ -1,2 +1,9 @@
+# 应用配置的示例模板
 session = "local"
 log_level = "WARNING"
+
+# 在线模型配置。启用时取消下方四行注释，填写你的服务商信息。
+# [model]
+# name = "模型名称"
+# base_url = "https://example.invalid/v1"
+# api_key = ""

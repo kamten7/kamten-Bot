@@ -1,3 +1,6 @@
+## 类似 Java 的 pom.xml，
+## 声明 Python 版本、依赖、打包方式和命令入口。
+## python -m pip install -e . 根据它安装项目。
 [build-system]
 requires = ["setuptools==80.9.0"]
 build-backend = "setuptools.build_meta"
@@ -8,16 +11,29 @@ version = "0.1.0"
 description = "An asynchronous AI conversation companion"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["aiohttp==3.14.5", "asyncpg==0.31.0", "jsonschema==4.25.1", "Pillow==13.0.0", "redis==6.4.0", "websockets==15.0.1"]
+dependencies = [
+    "asyncpg==0.31.0",
+    "fastapi==0.167.0",
+    "jsonschema==4.25.1",
+    "Pillow==13.0.0",
+    "python-multipart==0.0.34",
+    "redis==6.4.0",
+    "uvicorn==0.56.0",
+    "websockets==15.0.1",
+]
+
+[project.optional-dependencies]
+test = ["httpx==0.29.0"]
 
 [project.scripts]
 kamten = "kamten.channels.cli:main"
 
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["src", "frontend"]
+include = ["kamten", "kamten.*", "kamten_ui"]
 
 [tool.setuptools.package-data]
-"kamten.channels.web" = ["assets/*.html", "assets/*.css", "assets/*.js"]
+kamten_ui = ["index.html", "assets/*.css", "assets/*.js"]
 
 [tool.ruff]
 target-version = "py311"

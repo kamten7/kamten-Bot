@@ -58,6 +58,14 @@ class CliTests(unittest.TestCase):
             self.assertIn("log_level", result.stderr)
             self.assertNotIn("sensitive-value", result.stderr)
 
+            config.write_text(
+                '[model]\napi_key = ["sensitive-value"]\n', encoding="utf-8"
+            )
+            result = self.run_cli("--config", str(config), "doctor")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("model.api_key", result.stderr)
+            self.assertNotIn("sensitive-value", result.stderr)
+
     def test_environment_overrides_file(self):
         """验证环境变量优先于配置文件，并拒绝空会话。"""
         with tempfile.TemporaryDirectory() as work:
@@ -69,7 +77,7 @@ class CliTests(unittest.TestCase):
             load_settings(None, {"KAMTEN_SESSION": " "})
 
     def test_http_failover_and_tool_round_trip(self):
-        """用本地 HTTP 服务验证限流切换和工具结果回传。"""
+        """验证文件凭据、环境变量覆盖、限流切换和工具结果回传。"""
         requests = []
 
         class LocalModelHandler(BaseHTTPRequestHandler):
@@ -78,7 +86,7 @@ class CliTests(unittest.TestCase):
             def do_POST(self):
                 """记录模型请求，依次模拟限流、工具调用与最终回复。"""
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                requests.append((self.path, body))
+                requests.append((self.path, body, self.headers.get("Authorization")))
                 if self.path.startswith("/primary/"):
                     self.send_error(429)
                     return
@@ -117,17 +125,27 @@ class CliTests(unittest.TestCase):
             thread.start()
             try:
                 base = f"http://127.0.0.1:{server.server_port}"
-                result = self.run_cli(
-                    "chat",
-                    "统计 hello",
-                    config={
-                        "KAMTEN_MODEL": "primary-model",
-                        "KAMTEN_BASE_URL": f"{base}/primary/v1",
-                        "KAMTEN_FALLBACK_MODEL": "backup-model",
-                        "KAMTEN_FALLBACK_BASE_URL": f"{base}/backup/v1",
-                        "KAMTEN_MODEL_RETRIES": "0",
-                    },
-                )
+                with tempfile.TemporaryDirectory() as work:
+                    model_file = Path(work) / "model.toml"
+                    model_file.write_text(
+                        "[model]\n"
+                        'name = "file-model"\n'
+                        f'base_url = "{base}/primary/v1"\n'
+                        'api_key = "local-test-key"\n',
+                        encoding="utf-8",
+                    )
+                    result = self.run_cli(
+                        "--config",
+                        str(model_file),
+                        "chat",
+                        "统计 hello",
+                        config={
+                            "KAMTEN_MODEL": "primary-model",
+                            "KAMTEN_FALLBACK_MODEL": "backup-model",
+                            "KAMTEN_FALLBACK_BASE_URL": f"{base}/backup/v1",
+                            "KAMTEN_MODEL_RETRIES": "0",
+                        },
+                    )
             finally:
                 server.shutdown()
                 thread.join(timeout=2)
@@ -135,7 +153,11 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "共 5 个字符。")
         self.assertEqual(
-            [payload["model"] for _, payload in requests],
+            [payload["model"] for _, payload, _ in requests],
             ["primary-model", "backup-model", "primary-model", "backup-model"],
         )
         self.assertEqual(requests[-1][1]["messages"][-1]["tool_call_id"], "count-1")
+        self.assertEqual(
+            [authorization for _, _, authorization in requests],
+            ["Bearer local-test-key", None, "Bearer local-test-key", None],
+        )

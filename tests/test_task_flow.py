@@ -8,13 +8,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from aiohttp.test_utils import TestClient, TestServer
+from httpx import ASGITransport, AsyncClient
 
 from kamten.application.bootstrap import build_conversation
 from kamten.application.conversation import IncomingMessage, MemoryStore, new_id
 from kamten.channels.qq.onebot import DeliveryUnknown, GatewayUnavailable
 from kamten.channels.web.history import WebHistory
-from kamten.channels.web.server import WebPanel
+from kamten.channels.web.routes import WebPanel
+from kamten.channels.web.server import create_app
 from kamten.media.archive import Archive
 from kamten.media.creation import OfflineImageProvider
 from kamten.media.jobs import ImageJobs
@@ -216,11 +217,16 @@ class TaskFlowTests(unittest.IsolatedAsyncioTestCase):
                     regular = await application.reply(IncomingMessage(other, "继续聊"))
                     self.assertEqual(regular.message.text, "仍然可以聊天")
                     self.assertFalse(await tasks.recent(other))
-                    async with TestClient(TestServer(panel.application())) as client:
-                        first = await (
+                    async with AsyncClient(
+                        transport=ASGITransport(
+                            app=create_app(panel, serve_assets=False)
+                        ),
+                        base_url="http://127.0.0.1",
+                    ) as client:
+                        first = (
                             await client.post("/api/threads", headers=HEADERS)
                         ).json()
-                        second = await (
+                        second = (
                             await client.post("/api/threads", headers=HEADERS)
                         ).json()
                         web_scope = "web:" + first["id"]
@@ -231,30 +237,30 @@ class TaskFlowTests(unittest.IsolatedAsyncioTestCase):
                             data={"text": "网页联调", "demo_seconds": "8"},
                             headers=HEADERS,
                         )
-                        self.assertEqual(sent.status, 201)
-                        task = await sent.json()
+                        self.assertEqual(sent.status_code, 201)
+                        task = sent.json()
                         self.assertEqual(
                             (
                                 await client.get(other_route + "/tasks/" + task["id"])
-                            ).status,
+                            ).status_code,
                             404,
                         )
                         cancelled = await client.post(
                             route + "/tasks/" + task["id"] + "/cancel", headers=HEADERS
                         )
-                        self.assertEqual(cancelled.status, 200)
+                        self.assertEqual(cancelled.status_code, 200)
                         response = await client.get(route + "/task-notices")
                         self.assertEqual(
-                            await response.json(),
+                            response.json(),
                             [{"id": task["id"], "state": "cancelled"}],
                         )
                         confirmed = await client.post(
                             route + "/task-notices/" + task["id"] + "/ack",
                             headers=HEADERS,
                         )
-                        self.assertTrue((await confirmed.json())["acknowledged"])
+                        self.assertTrue((confirmed.json())["acknowledged"])
                         self.assertEqual(
-                            await (await client.get(route + "/task-notices")).json(), []
+                            (await client.get(route + "/task-notices")).json(), []
                         )
                 finally:
                     await pool.execute(

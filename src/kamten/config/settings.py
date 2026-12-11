@@ -16,7 +16,7 @@ class SettingsError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Settings:
-    """保存通用会话配置和日志输出级别。"""
+    """保存会话、存储、日志和本地主模型配置。"""
 
     # 命令行未指定会话时使用的默认会话标识。
     session: str = "local"
@@ -26,6 +26,26 @@ class Settings:
     database_url: str | None = field(default=None, repr=False)
     # 可选的 Redis 缓存连接地址，连接凭据不参与对象展示。
     redis_url: str | None = field(default=None, repr=False)
+
+    # 本地文件中的主模型参数，兼容现有模型配置键名，并隐藏凭据。
+    model_env: Mapping[str, str] = field(default_factory=dict, repr=False)
+
+
+def _model_env(section: object) -> dict[str, str]:
+    """校验模型配置字段，并转换为现有路由器使用的键名。"""
+    fields = {
+        "name": "KAMTEN_MODEL",
+        "base_url": "KAMTEN_BASE_URL",
+        "api_key": "KAMTEN_API_KEY",
+    }
+    if not isinstance(section, dict) or section.keys() - fields.keys():
+        raise SettingsError("model 必须是只含 name、base_url 和 api_key 的配置表")
+    result = {}
+    for field_name, value in section.items():
+        if not isinstance(value, str):
+            raise SettingsError(f"model.{field_name} 必须是字符串")
+        result[fields[field_name]] = value
+    return result
 
 
 def load_settings(path: Path | None, env: Mapping[str, str]) -> Settings:
@@ -43,7 +63,7 @@ def load_settings(path: Path | None, env: Mapping[str, str]) -> Settings:
         except (ValueError, UnicodeError) as exc:
             raise SettingsError("config TOML 格式无效") from exc
 
-    if data.keys() - {"session", "log_level", "database_url", "redis_url"}:
+    if data.keys() - {"session", "log_level", "database_url", "redis_url", "model"}:
         raise SettingsError("config 含有未知字段")
 
     defaults = Settings()
@@ -90,4 +110,10 @@ def load_settings(path: Path | None, env: Mapping[str, str]) -> Settings:
                 raise ValueError
         except ValueError:
             raise SettingsError("redis_url 需要有效的 Redis 连接地址") from None
-    return Settings(session.strip(), level.upper(), database_url, redis_url)
+    return Settings(
+        session.strip(),
+        level.upper(),
+        database_url,
+        redis_url,
+        _model_env(data.get("model", {})),
+    )

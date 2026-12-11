@@ -11,7 +11,8 @@ from kamten.application.bootstrap import build_conversation
 from kamten.application.conversation import Conversation, IncomingMessage, MemoryStore
 from kamten.channels.qq.runtime import QQSettings, load_qq_settings, run_qq
 from kamten.channels.web.history import WebHistory
-from kamten.channels.web.server import WebPanel, serve
+from kamten.channels.web.routes import WebPanel
+from kamten.channels.web.server import serve
 from kamten.media.archive import Archive
 from kamten.media.creation import OfflineImageProvider, configured_creator
 from kamten.media.jobs import ImageJobs
@@ -111,7 +112,7 @@ async def run_configured(
             persona=persona,
             tasks=tasks,
         )
-        if args.command == "web":
+        if args.command in {"api", "web"}:
             provider = configured_creator(os.environ)
             root = Path(os.getenv("KAMTEN_MEDIA_ROOT") or "media-data")
             panel = WebPanel(
@@ -128,7 +129,7 @@ async def run_configured(
                 tasks=tasks,
             )
             async with maintain_idle(journal):
-                await serve(panel, args.port)
+                await serve(panel, args.port, serve_assets=args.command == "web")
         elif qq_settings is not None:
             switch = model.switch_preferred if model else lambda: False
             async with maintain_idle(journal):
@@ -224,6 +225,8 @@ def main(argv: list[str] | None = None) -> int:
     qq = commands.add_parser("qq", help="启动 QQ 聊天通道")
     browser = commands.add_parser("web", help="启动本地浏览器界面")
     browser.add_argument("--port", type=int, default=8765)
+    backend = commands.add_parser("api", help="启动独立的本机后端 API")
+    backend.add_argument("--port", type=int, default=8766)
     register_media(commands)
     register_tasks(commands)
     worker = commands.add_parser("worker", help="执行持久化后台任务")
@@ -239,14 +242,14 @@ def main(argv: list[str] | None = None) -> int:
     forget.add_argument("--yes", action="store_true")
     for action in (note, listing, lookup, forget):
         action.add_argument("--session")
-    for command in (chat, qq, browser):
+    for command in (chat, qq, browser, backend):
         command.add_argument("--max-rounds", type=int, default=4)
         command.add_argument("--turn-timeout", type=float, default=30)
 
     args = parser.parse_args(argv)
     try:
         settings = load_settings(args.config, os.environ)
-        model = configured_router(os.environ)
+        model = configured_router({**settings.model_env, **os.environ})
         qq_settings = None
         if args.command == "qq" or (args.command == "doctor" and args.qq):
             qq_settings = load_qq_settings(os.environ)
@@ -278,8 +281,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "memory":
             asyncio.run(run_memory(args, settings))
             return 0
-        if args.command == "web" and not 1 <= args.port <= 65535:
-            raise ValueError("网页端口须在 1 至 65535 之间")
+        if args.command in {"api", "web"} and not 1 <= args.port <= 65535:
+            raise ValueError("HTTP 端口须在 1 至 65535 之间")
         if not 1 <= args.max_rounds <= 20:
             raise ValueError("--max-rounds 必须在 1 至 20 之间")
         if not math.isfinite(args.turn_timeout) or args.turn_timeout <= 0:

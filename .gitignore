@@ -6,3 +6,6 @@ __pycache__/
 build/
 dist/
 media-data/
+.idea
+frontend/node_modules/
+/kamten.toml
