@@ -20,8 +20,8 @@ class Settings:
 
     # 命令行未指定会话时使用的默认会话标识。
     session: str = "local"
-    # 控制日志输出范围的级别名称。
-    log_level: str = "WARNING"
+    # 控制日志输出范围的级别名称。默认 INFO，启动和每轮会话都会留下记录。
+    log_level: str = "INFO"
     # 持久化数据库连接地址。空值使用进程内历史，连接凭据不参与对象展示。
     database_url: str | None = field(default=None, repr=False)
     # 可选的 Redis 缓存连接地址，连接凭据不参与对象展示。

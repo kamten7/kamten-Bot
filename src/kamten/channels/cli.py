@@ -33,6 +33,7 @@ from kamten.memory.journal import Journal, JournalMemory, maintain_idle
 from kamten.memory.search import MemorySearch
 from kamten.models.client import ModelError
 from kamten.models.routing import RoutedModel, configured_router
+from kamten.observability.logging import setup_logging
 from kamten.observability.trace import MemoryTrace, PostgresTrace
 from kamten.persona.energy import (
     MemoryEnergyStore,
@@ -52,6 +53,8 @@ from kamten.storage.postgres import (
     check_postgres,
     open_postgres,
 )
+
+LOGGER = logging.getLogger(__name__)
 
 
 async def run_chat(
@@ -100,6 +103,18 @@ async def run_configured(
         open_postgres(settings.database_url) as pool,
         open_cache(settings.redis_url) as cache,
     ):
+        LOGGER.info(
+            "存储：%s",
+            "PostgreSQL 已连接，会话历史与记忆持久化"
+            if pool
+            else "进程内历史，重启后不保留",
+        )
+        LOGGER.info(
+            "缓存：%s",
+            "Redis 已连接，用于召回结果缓存"
+            if cache
+            else "未启用，召回结果每次重新计算",
+        )
         journal = Journal(pool) if pool is not None else None
         search = (
             MemorySearch(journal, configured_embedder(os.environ), cache)
@@ -134,6 +149,28 @@ async def run_configured(
             tasks=tasks,
             focus=focus,
             trace=trace,
+        )
+        LOGGER.info(
+            "记忆：%s",
+            "长期记忆、向量检索与空闲摘要" if journal is not None else "仅进程内历史",
+        )
+        LOGGER.info(
+            "后台任务：%s",
+            "PostgreSQL 队列已启用"
+            if tasks is not None
+            else "未启用（需要 database_url）",
+        )
+        LOGGER.info(
+            "调试轨迹：%s",
+            "PostgreSQL kamten_turn_trace"
+            if isinstance(trace, PostgresTrace)
+            else ("内存（重启后清空）" if trace is not None else "未启用"),
+        )
+        LOGGER.info("模型：%s", "离线模拟" if model is None else "OpenAI 兼容线路")
+        LOGGER.info(
+            "会话上限：max_rounds=%d turn_timeout=%.1fs",
+            args.max_rounds,
+            args.turn_timeout,
         )
         if args.command in {"api", "web"}:
             provider = configured_creator(os.environ)
@@ -191,6 +228,7 @@ async def run_configured(
                 )
         elif qq_settings is not None:
             switch = model.switch_preferred if model else lambda: False
+            LOGGER.info("QQ 通道：正在连接 OneBot 网关")
             async with maintain_idle(journal):
                 await run_qq(
                     qq_settings,
@@ -247,6 +285,7 @@ async def run_worker(
         raise StorageError("后台 worker 需要配置 PostgreSQL")
     async with open_postgres(settings.database_url) as pool:
         worker = Worker(TaskStore(pool), TaskExecutor(model), concurrency=concurrency)
+        LOGGER.info("后台 worker 已启动，并发数 %d", concurrency)
         print(f"后台 worker 已启动，并发数 {concurrency}", flush=True)
         await worker.run()
 
@@ -321,7 +360,20 @@ def main(argv: list[str] | None = None) -> int:
     except (SettingsError, ValueError) as exc:
         parser.error(str(exc))
 
-    logging.basicConfig(level=settings.log_level, format="%(levelname)s %(message)s")
+    log_file = setup_logging(settings.log_level, role=args.command)
+    LOGGER.info("kamten-Bot 启动 command=%s", args.command)
+    LOGGER.info(
+        "配置：文件=%s 级别=%s 数据库=%s 缓存=%s 模型=%s",
+        args.config or "默认值",
+        settings.log_level,
+        "已配置" if settings.database_url else "未配置",
+        "已配置" if settings.redis_url else "未配置",
+        "在线" if model else "离线模拟",
+    )
+    LOGGER.info(
+        "日志：控制台%s",
+        f" + {log_file}" if log_file else "（文件日志已关闭，KAMTEN_LOG_FILE 可恢复）",
+    )
     if args.command == "doctor":
         if args.storage:
             try:
@@ -356,6 +408,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "worker":
             asyncio.run(run_worker(settings, model, args.concurrency))
+            LOGGER.info("后台 worker 已退出")
             return 0
         if args.command == "media":
             asyncio.run(run_media(args, settings.session))

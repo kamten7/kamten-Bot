@@ -1,21 +1,26 @@
 """定义跨渠道的会话数据与异步回复流程。"""
 
 import asyncio
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from contextvars import ContextVar
 from enum import StrEnum
+from time import monotonic
 from typing import Protocol
 from uuid import uuid4
 
 from kamten.media.images import Picture
+from kamten.observability.logging import bind_turn, reset_turn
 from kamten.observability.trace import (
     TraceRecorder,
     end_trace,
     record_event,
     start_trace,
 )
+
+LOGGER = logging.getLogger(__name__)
 
 
 # 通过程序提供当前会话和消息编号，模型参数无法选择其他会话。
@@ -205,12 +210,20 @@ class Conversation:
         # 同一会话从读取历史到写入回复都持有同一把锁，避免并发消息打乱上下文。
         lock = self._locks.setdefault(incoming.session_id, asyncio.Lock())
         async with lock:
+            started = monotonic()
             history = await self._store.load(incoming.session_id)
             user = self._message(Role.USER, text)
             if incoming.request_id is not None:
                 user = replace(user, id=incoming.request_id)
             # 轨迹以用户消息编号作为轮次编号，重试时仍能对应同一轮。
             trace_token = start_trace(self._trace, incoming.session_id, user.id)
+            turn_token = bind_turn(user.id)
+            LOGGER.info(
+                "会话开始 channel=%s chars=%d images=%d",
+                incoming.channel,
+                len(text),
+                len(incoming.images),
+            )
             try:
                 await record_event(
                     "turn",
@@ -265,11 +278,24 @@ class Conversation:
                 if self._memory is not None:
                     await self._memory.after_reply(incoming.session_id)
                 await record_event("stop", "answered", reply_chars=len(answer))
+                LOGGER.info(
+                    "会话完成 channel=%s reply_chars=%d elapsed_ms=%d",
+                    incoming.channel,
+                    len(answer),
+                    round((monotonic() - started) * 1000),
+                )
             except Exception as exc:
                 await record_event("stop", "failed", kind=type(exc).__name__)
+                LOGGER.warning(
+                    "会话失败 channel=%s kind=%s elapsed_ms=%d",
+                    incoming.channel,
+                    type(exc).__name__,
+                    round((monotonic() - started) * 1000),
+                )
                 raise
             finally:
                 end_trace(trace_token)
+                reset_turn(turn_token)
         return Reply(
             incoming.session_id, incoming.channel, assistant, memory.references
         )

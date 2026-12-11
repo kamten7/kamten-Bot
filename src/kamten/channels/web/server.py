@@ -4,8 +4,10 @@ import asyncio
 import logging
 import os
 import re
+import secrets
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from time import monotonic
 
 import asyncpg
 from fastapi import FastAPI, HTTPException, Request
@@ -24,6 +26,7 @@ from kamten.focus.android import AndroidBridge
 from kamten.focus.modes import FocusDenied
 from kamten.media.images import IMAGE_BUDGET, MAX_BYTES
 from kamten.models.client import ModelError
+from kamten.observability.logging import bind_request_id, reset_request_id
 from kamten.workshop.events import Events
 from kamten.workshop.github import GitHub
 from kamten.workshop.policy import AdmissionDenied
@@ -103,6 +106,38 @@ async def browser_boundary(
     return response
 
 
+async def observe(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """为每个请求分配编号，并记录方法、路径、状态和耗时。
+
+    编号同时写入响应头和后续日志，浏览器报错时可以拿着它搜索整条链路。
+    健康探针每十几秒一次，只写 DEBUG 级别，避免刷满运行日志。
+    """
+    request_id = secrets.token_hex(4)
+    token = bind_request_id(request_id)
+    started = monotonic()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        response.headers["X-Request-Id"] = request_id
+        return response
+    except Exception:
+        LOGGER.exception(
+            "请求处理失败 method=%s path=%s", request.method, request.url.path
+        )
+        raise
+    finally:
+        elapsed = (monotonic() - started) * 1000
+        line = f"{request.method} {request.url.path} {status} {elapsed:.0f}ms"
+        if request.url.path in {"/healthz", "/livez"}:
+            LOGGER.debug("%s", line)
+        else:
+            LOGGER.info("%s", line)
+        reset_request_id(token)
+
+
 async def index() -> FileResponse:
     """为单进程运行方式提供工作台主页。"""
     return FileResponse(WEB_ROOT / "index.html")
@@ -161,6 +196,14 @@ def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
             await asyncio.sleep(min(panel.focus.idle_seconds, 2))
             panel.focus.sweep()
 
+    def announce() -> None:
+        """记录启动时真正创建的维护任务，便于确认部署配置。"""
+        LOGGER.info("后台维护任务已启动：模式过期清理")
+        if panel.debug is not None:
+            LOGGER.info("后台维护任务已启动：调试轨迹清理（每小时）")
+        if runner is not None:
+            LOGGER.info("后台维护任务已启动：工坊调度、事件轮询与发布队列")
+
     async def automate(action: Callable[[], Awaitable[None]]) -> None:
         """维护相互独立的持久调度循环，临时失败后重试。"""
         while True:
@@ -195,6 +238,7 @@ def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         """启动定期清理，并随 HTTP 服务退出。"""
+        announce()
         watchdog = asyncio.create_task(expire())
         schedules = []
         if panel.debug is not None:
@@ -218,6 +262,7 @@ def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
             await asyncio.gather(*schedules, return_exceptions=True)
             with suppress(asyncio.CancelledError):
                 await watchdog
+            LOGGER.info("应用生命周期结束，后台维护任务已停止")
 
     app = FastAPI(
         lifespan=lifespan,
@@ -228,6 +273,8 @@ def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
         redirect_slashes=False,
     )
     app.middleware("http")(browser_boundary)
+    # 后注册的中间件在最外层执行，先分配请求编号，再进入来源校验和路由。
+    app.middleware("http")(observe)
     app.add_exception_handler(StarletteHTTPException, http_error)
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.add_api_route("/livez", livez, methods=["GET"], include_in_schema=False)
@@ -268,14 +315,24 @@ async def serve(
     """在应用服务所在的异步事件循环中运行本机 Uvicorn 服务。
 
     host 默认只监听回环地址；容器部署时可显式设置为 0.0.0.0。
+    log_config 为空表示沿用项目已经配置好的根日志器，让框架日志也进入同一份文件。
     """
     config = Config(
         create_app(panel, serve_assets=serve_assets),
         host=host,
         port=port,
-        log_level="info",
+        log_config=None,
+        log_level=None,
         access_log=False,
         proxy_headers=False,
         ws="none",
     )
+    shown = "127.0.0.1" if host == "0.0.0.0" else host
+    LOGGER.info(
+        "HTTP 服务已启动：http://%s:%d（监听 %s，接口文档 /docs）",
+        shown,
+        port,
+        host,
+    )
     await Server(config).serve()
+    LOGGER.info("HTTP 服务已退出")

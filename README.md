@@ -17,6 +17,29 @@ kamten-Bot 是一款以知性姐姐为角色的异步 AI 聊天搭子。项目�
 
 交互模式按 Ctrl+D（Windows 上为 Ctrl+Z 后回车）退出。会话历史保存在当前进程内。离线启动后无需模型密钥或网络。
 
+## 日志
+
+启动后同时在终端和 `logs/` 目录留下日志，默认级别为 INFO。
+
+- `logs/kamten-api.log`：`api` 命令启动的独立后端。
+- `logs/kamten-web.log`：`web` 命令启动的单进程网页。
+- `logs/kamten-worker.log`：后台 worker。
+- `logs/kamten-qq.log`：QQ 通道。
+- `logs/kamten-chat.log`：命令行对话；其他一次性命令同理。
+
+每个文件最大 10 MB，滚动保留 5 份历史文件。`api`、`web`、`worker`、`qq` 的日志写到标准输出，PyCharm 里显示为普通文本；聊天命令写到标准错误，避免和回复正文混在一起。
+
+常用开关：
+
+    KAMTEN_LOG_LEVEL=DEBUG          # 查看更细的执行步骤
+    KAMTEN_LOG_DIR=D:\logs\kamten   # 改日志目录
+    KAMTEN_LOG_FILE=off             # 只输出到终端
+    KAMTEN_LOG_COLOR=1              # 强制给级别文字加颜色
+
+`kamten.toml` 的 `log_level` 或环境变量 `KAMTEN_LOG_LEVEL` 都可以设置级别。HTTP 请求日志包含方法、路径、状态码、耗时和请求编号，响应头 `X-Request-Id` 使用同一个编号。每轮对话会记录开始、结束、模型轮次、工具结果和耗时，不记录对话正文。
+
+`/api/debug` 面板展示另一类结构化轨迹：每轮会话的阶段、工具、模型用量和错误，默认写入 PostgreSQL 的 `kamten_turn_trace` 表并保留 7 天（`KAMTEN_TRACE_RETENTION_DAYS`）。容器部署时用 `docker compose logs -f api worker` 查看标准输出。
+
 ## 前后端联调
 
 后端用 FastAPI 和 Uvicorn，在项目根目录启动，默认监听本机 8766 端口。打开 Docker Desktop 后执行以下命令。

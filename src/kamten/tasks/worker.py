@@ -82,6 +82,9 @@ class Worker:
 
     async def _run_claimed(self, task: Task) -> None:
         """在时限内执行任务，每次续约失败都会停止等待旧执行。"""
+        LOGGER.info(
+            "任务开始 task=%s kind=%s timeout=%ss", task.id, task.kind, task.timeout
+        )
         work = asyncio.create_task(self.executor.execute(task))
         try:
             async with asyncio.timeout(task.timeout):
@@ -92,10 +95,12 @@ class Worker:
                         if not result.strip():
                             raise ValueError("任务没有生成文本")
                         await self.store.finish(task, TaskState.DONE, result=result)
+                        LOGGER.info("任务完成 task=%s", task.id)
                         return
                     if not await self.store.renew(task, self.lease):
                         return
         except TimeoutError:
+            LOGGER.warning("任务超时 task=%s", task.id)
             await self.store.finish(task, TaskState.TIMEOUT, detail="execution_timeout")
         except ModelError as exc:
             state = (
@@ -103,12 +108,15 @@ class Worker:
                 if exc.kind in {"timeout", "turn_timeout"}
                 else TaskState.FAILED
             )
+            LOGGER.warning("任务模型失败 task=%s kind=%s", task.id, exc.kind)
             await self.store.finish(task, state, detail=exc.kind)
         except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError):
             # 数据库断开时由后续恢复流程回收租约，保留原任务。
             raise
         except Exception as exc:
-            LOGGER.warning("后台任务失败，类型为 %s", type(exc).__name__)
+            LOGGER.warning(
+                "后台任务失败 task=%s 类型为 %s", task.id, type(exc).__name__
+            )
             await self.store.finish(task, TaskState.FAILED, detail="execution_failed")
         finally:
             if not work.done():

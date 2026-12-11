@@ -12,6 +12,7 @@ from kamten.agent.tools import ToolRegistry
 from kamten.application.conversation import Message
 from kamten.models.client import ModelError, ModelMessage, conversation_messages
 from kamten.models.routing import ChatProvider
+from kamten.observability.logging import bind_turn, current_turn_id, reset_turn
 from kamten.observability.trace import record_event
 
 LOGGER = logging.getLogger(__name__)
@@ -53,25 +54,27 @@ class ToolLoop:
 
         取消会继续向上传递。达到总耗时上限时返回统一的模型超时错误。
         """
-        turn = uuid4().hex
+        # 会话层已经绑定轮次时复用同一个编号，让日志和调试轨迹能对上。
+        token = None if current_turn_id() else bind_turn(uuid4().hex)
         try:
             async with asyncio.timeout(self._timeout):
-                answer = await self._respond(
-                    list(conversation_messages(messages)), turn
-                )
+                answer = await self._respond(list(conversation_messages(messages)))
         except asyncio.CancelledError:
-            LOGGER.info("turn=%s stop=cancelled", turn)
+            LOGGER.info("stop=cancelled")
             raise
         except TimeoutError:
-            LOGGER.info("turn=%s stop=turn_timeout", turn)
+            LOGGER.info("stop=turn_timeout")
             raise ModelError("turn_timeout") from None
         except ModelError as exc:
-            LOGGER.info("turn=%s stop=%s", turn, exc.kind)
+            LOGGER.info("stop=%s", exc.kind)
             raise
-        LOGGER.info("turn=%s stop=answered", turn)
-        return answer
+        else:
+            LOGGER.info("stop=answered")
+            return answer
+        finally:
+            reset_turn(token)
 
-    async def _respond(self, history: list[ModelMessage], turn: str) -> str:
+    async def _respond(self, history: list[ModelMessage]) -> str:
         """依次向模型提交上下文、执行工具并回传结果，直至得到回复。"""
         seen: set[str] = set()
         for index in range(1, self._max_rounds + 1):
@@ -87,12 +90,11 @@ class ToolLoop:
                 final=final_round,
                 tools=sorted(granted),
             )
-            LOGGER.info("turn=%s round=%d phase=request", turn, index)
+            LOGGER.info("round=%d phase=request", index)
             result = await self._model.complete(tuple(history), tools)
             elapsed = (monotonic() - started) * 1000
             LOGGER.info(
-                "turn=%s round=%d phase=response ms=%d prompt=%s completion=%s",
-                turn,
+                "round=%d phase=response ms=%d prompt=%s completion=%s",
                 index,
                 elapsed,
                 result.usage.prompt_tokens,
@@ -130,8 +132,7 @@ class ToolLoop:
                     call, granted & self._allowed_tools()
                 )
                 LOGGER.info(
-                    "turn=%s round=%d call=%s status=%s",
-                    turn,
+                    "round=%d call=%s status=%s",
                     index,
                     call_ref,
                     outcome.status,

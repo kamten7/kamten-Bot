@@ -1,6 +1,7 @@
 # 应用配置的示例模板
 session = "local"
-log_level = "WARNING"
+# DEBUG 能看到更细的执行步骤，WARNING 只保留异常；文件日志位置由 KAMTEN_LOG_DIR 控制。
+log_level = "INFO"
 
 # 在线模型配置。启用时取消下方四行注释，填写你的服务商信息。
 # [model]
