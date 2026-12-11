@@ -19,6 +19,7 @@
         <button type="button" data-view="create"><span class="icon icon-create" aria-hidden="true"></span> 创作</button>
         <button type="button" data-view="tasks"><span class="icon icon-memory" aria-hidden="true"></span> 任务</button>
         <button type="button" data-view="focus"><span class="icon icon-create" aria-hidden="true"></span> 聚焦</button>
+        <button type="button" data-view="workshop"><span class="icon icon-memory" aria-hidden="true"></span> 工坊</button>
         <button type="button" data-view="settings"><span class="icon icon-settings" aria-hidden="true"></span> 设置</button>
       </nav>
       <div class="sidebar-rule"></div>
@@ -159,6 +160,39 @@
           <button class="link" type="button" id="focus-video-upload">从视频分析三帧</button>
           <p class="muted" id="focus-frame-result" role="status"></p>
         </div>
+      </section>
+
+      <section id="workshop-view" class="tool-view" hidden aria-label="工坊">
+        <p id="workshop-unavailable" class="muted" hidden>用本地 PostgreSQL 配置启动后可使用工坊。</p>
+        <form id="workshop-options" class="focus-card focus-options">
+          <div class="focus-row">
+            <label><input type="checkbox" name="enabled"> 启用工坊</label>
+            <label><input type="checkbox" name="paused"> 暂停</label>
+            <label><input type="checkbox" name="scheduled"> 每日时段触发</label>
+            <label><input type="checkbox" name="events"> 事件触发</label>
+          </div>
+          <label>收到前台消息时 <select name="policy">
+            <option value="continue">继续工作</option>
+            <option value="pause">暂停，回复后恢复</option>
+            <option value="buffer">继续，并合并发言记录</option>
+          </select></label>
+          <div class="focus-row">
+            <label>UTC 起始小时 <input type="number" name="start_hour" min="0" max="23" value="0" required></label>
+            <label>UTC 结束小时 <input type="number" name="end_hour" min="0" max="23" value="0" required></label>
+            <label>冷却秒数 <input type="number" name="cooldown" min="0" max="3600" value="30" required></label>
+            <label>每日配额 <input type="number" name="daily_limit" min="1" max="20" value="5" required></label>
+            <label>离线演示秒数 <input type="number" name="demo_seconds" min="0" max="20" value="5" required></label>
+          </div>
+          <label>自动工坊的工作说明 <textarea name="prompt" maxlength="2000" rows="2" required>整理当前事件或工作目标，给出一份简短的核对报告。</textarea></label>
+          <button class="primary" type="submit">保存工坊设置</button>
+        </form>
+        <section class="focus-card" aria-label="手动触发工坊">
+          <label>本次工作说明 <textarea id="workshop-objective" maxlength="2000" rows="2" placeholder="留空沿用工坊设置"></textarea></label>
+          <button class="primary" type="button" id="workshop-start">启动工坊</button>
+          <span id="workshop-unread" class="muted" aria-live="polite"></span>
+        </section>
+        <div id="workshop-runs" class="records"></div>
+        <div id="workshop-report" class="records"></div>
       </section>
 
       <section id="settings-view" class="tool-view" hidden aria-label="设置">

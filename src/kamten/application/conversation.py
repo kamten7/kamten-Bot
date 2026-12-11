@@ -43,6 +43,8 @@ class IncomingMessage:
     proactive: bool = False
     # 当前请求的图片预览，只参与本轮处理。
     images: tuple[Picture, ...] = field(default=(), repr=False)
+    # 已登记的入站请求编号；重试时关联同一对持久消息。
+    request_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,6 +199,8 @@ class Conversation:
         async with lock:
             history = await self._store.load(incoming.session_id)
             user = self._message(Role.USER, text)
+            if incoming.request_id is not None:
+                user = replace(user, id=incoming.request_id)
             memory = (
                 await self._memory.prepare(incoming.session_id, text)
                 if self._memory
@@ -222,6 +226,8 @@ class Conversation:
             if not answer.strip():
                 raise ValueError("模型返回了空回复")
             assistant = self._message(Role.ASSISTANT, answer)
+            if incoming.request_id is not None:
+                assistant = replace(assistant, id=incoming.request_id + ":assistant")
             await self._store.append(incoming.session_id, (user, assistant))
             if self._persona is not None:
                 await self._persona.replied(incoming.session_id, incoming.proactive)

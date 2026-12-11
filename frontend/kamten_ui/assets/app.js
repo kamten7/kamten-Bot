@@ -1,11 +1,12 @@
 "use strict";
 
 import { bindFocus } from "./focus.js";
+import { bindWorkshop } from "./workshop.js";
 
 const $ = (id) => document.getElementById(id);
-const labels = { chat: "新对话", memory: "记忆", create: "创作", tasks: "任务", focus: "聚焦", settings: "设置" };
+const labels = { chat: "新对话", memory: "记忆", create: "创作", tasks: "任务", focus: "聚焦", workshop: "工坊", settings: "设置" };
 const state = { active: null, view: "chat", threads: [], config: null, files: [], busy: false,
-    opening: null, refs: new Map(), version: 0 };
+    opening: null, retry: null, refs: new Map(), version: 0 };
 
 async function api(path, options = {}) {
     // 修改类请求由本机网页发起，浏览器自动为上传表单设置边界。
@@ -201,6 +202,11 @@ async function sendMessage(event) {
         const thread = await obtainThread();
         const form = new FormData();
         form.set("text", text);
+        const previous = state.retry;
+        const same = previous?.thread === thread.id && previous.text === text &&
+            previous.files.length === submitted.length && previous.files.every((file, index) => file === submitted[index]);
+        if (!same) state.retry = { thread: thread.id, text, files: submitted, key: crypto.randomUUID() };
+        form.set("request_key", state.retry.key);
         submitted.forEach((file) => form.append("images", file));
         $("welcome").hidden = true;
         preview = row("user", text || submitted.map((file) => file.name).join("、"));
@@ -208,6 +214,7 @@ async function sendMessage(event) {
         $("messages").append(preview, waiting);
         $("timeline").scrollTop = $("timeline").scrollHeight;
         const result = await api(base(thread) + "/messages", { method: "POST", body: form });
+        state.retry = null;
         state.refs.set(thread.id, result.references);
         if (state.active?.id === thread.id) {
             state.active = result.thread;
@@ -218,6 +225,7 @@ async function sendMessage(event) {
             const currentRows = Array.from($("messages").children);
             const alreadyLoaded = currentRows.some((item) => item.dataset.messageId === result.reply.id);
             // 等待期间切换过会话时，重新加载的记录可能已包含这一轮。
+            if (alreadyLoaded) preview.remove();
             if (!alreadyLoaded && !preview.isConnected) $("messages").append(preview);
             const answer = alreadyLoaded
                 ? currentRows.find((item) => item.dataset.messageId === result.reply.id)
@@ -383,6 +391,7 @@ async function navigate(view) {
     if (view === "memory") await refreshMemory();
     if (view === "tasks") await refreshTasks();
     if (view === "focus") await focusUI.refresh();
+    if (view === "workshop") await workshopUI.refresh();
 }
 
 function bind() {
@@ -418,6 +427,7 @@ function bind() {
     setInterval(() => {
         if (state.view === "tasks") safely(refreshTasks)();
         if (state.view === "focus") safely(focusUI.refresh)();
+        if (state.view === "workshop") safely(workshopUI.refresh)();
         safely(refreshNotices)();
     }, 2000);
     $("chat-input").addEventListener("input", resizeInput);
@@ -501,4 +511,5 @@ async function start() {
     if (saved) await openThread(saved);
 }
 const focusUI = bindFocus({ api, base, obtainThread, getThread: () => state.active, show, safely, textNode });
+const workshopUI = bindWorkshop({ api, base, obtainThread, getThread: () => state.active, show, safely, textNode, available: () => Boolean(state.config?.workshop) });
 safely(start)();

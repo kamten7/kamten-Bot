@@ -1,5 +1,7 @@
 """调度持久工坊运行，归档工作会话的报告和进度。"""
 
+from datetime import timedelta
+
 import asyncpg
 
 from kamten.storage.postgres import lock_session
@@ -16,6 +18,7 @@ class Runner:
         self.workshop = workshop
         self.tasks = tasks
         self.pool = workshop.pool
+        self._last_cleanup = None
 
     async def phase(self, db: asyncpg.Connection, key: str, name: str) -> None:
         """在状态事务内追加一个阶段。"""
@@ -60,7 +63,9 @@ class Runner:
         phase = "done" if success else "failed"
         await self.phase(db, run["id"], "reviewed" if success else task["state"])
         await db.execute(
-            "UPDATE kamten_workshop_runs SET state=$2,report=$3,finished_at=$4 WHERE id=$1",
+            """UPDATE kamten_workshop_runs SET state=$2,report=$3,finished_at=$4,
+               buffered=(SELECT count(*) FROM kamten_workshop_ingress WHERE run_id=$1)
+               WHERE id=$1""",
             run["id"],
             phase,
             task["result"] if success else task["detail"],
@@ -109,6 +114,19 @@ class Runner:
 
     async def tick(self) -> None:
         """恢复已有工坊后申请启用时段的机会。"""
+        now = self.workshop.now()
+        if self._last_cleanup is None or now - self._last_cleanup >= timedelta(
+            minutes=1
+        ):
+            await self.pool.execute(
+                "DELETE FROM kamten_workshop_activity WHERE until_at <= $1", now
+            )
+            await self.pool.execute(
+                """DELETE FROM kamten_workshop_ingress i WHERE i.created_at < $1
+                   AND NOT EXISTS(SELECT 1 FROM kamten_workshop_runs r WHERE r.id=i.run_id AND r.finished_at IS NULL)""",
+                now - timedelta(days=7),
+            )
+            self._last_cleanup = now
         current = await self.pool.fetch(
             "SELECT DISTINCT scope FROM kamten_workshop_runs WHERE state=ANY($1::text[])",
             ACTIVE,

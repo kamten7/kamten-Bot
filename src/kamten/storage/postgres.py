@@ -127,6 +127,18 @@ MIGRATIONS = (
     );
     CREATE INDEX kamten_workshop_trace_run ON kamten_workshop_trace(run_id,seq);
     """,
+    """
+    ALTER TABLE kamten_workshop_runs ADD COLUMN buffered int NOT NULL DEFAULT 0;
+    CREATE TABLE kamten_workshop_ingress (
+        scope text NOT NULL, request_key text NOT NULL, message_id text NOT NULL,
+        fingerprint text NOT NULL, ticket text, response jsonb,
+        run_id text REFERENCES kamten_workshop_runs(id) ON DELETE SET NULL,
+        created_at timestamptz NOT NULL,
+        PRIMARY KEY(scope,request_key)
+    );
+    CREATE INDEX kamten_workshop_ingress_run ON kamten_workshop_ingress(run_id);
+    CREATE INDEX kamten_workshop_ingress_age ON kamten_workshop_ingress(created_at);
+    """,
 )
 
 

@@ -1,6 +1,8 @@
 """定义聊天、记忆、图片与任务的 FastAPI 路由。"""
 
 import asyncio
+import hashlib
+from contextlib import nullcontext
 from typing import Annotated
 
 from fastapi import (
@@ -34,6 +36,7 @@ from kamten.memory.search import MemorySearch
 from kamten.persona.energy import Persona
 from kamten.tasks.notices import NoticeStore
 from kamten.tasks.store import TaskStore
+from kamten.workshop.foreground import Foreground
 from kamten.workshop.runner import Runner
 
 
@@ -103,6 +106,7 @@ class WebPanel:
         self.focus = focus if focus is not None else Focus()
         self.studio = studio
         self.runner = runner
+        self.foreground = Foreground(runner) if runner is not None else None
 
     def router(self) -> APIRouter:
         """注册公开路由，统一声明创建状态码与写请求校验。"""
@@ -276,6 +280,7 @@ class WebPanel:
             "name": self.persona.options.name,
             "offlineImages": self.offline_images,
             "tasks": self.tasks is not None,
+            "workshop": self.runner is not None,
         }
 
     async def state(self) -> dict:
@@ -315,6 +320,7 @@ class WebPanel:
         images: Annotated[
             list[UploadFile] | None, File(max_length=IMAGE_BUDGET)
         ] = None,
+        request_key: Annotated[str, Form(max_length=120)] = "",
     ) -> dict:
         """验证上传图片，调用共享会话服务，再返回本轮参考资料。"""
         thread = await self._thread(thread_id)
@@ -322,18 +328,46 @@ class WebPanel:
         if not text and not images:
             raise ValueError
         pictures = tuple([await photo(upload) for upload in (images or ())])
-        prepared = await self.vision.prepare(text, pictures)
-        with self.focus.turn(thread.scope):
-            reply = await self.conversation.reply(
-                IncomingMessage(thread.scope, prepared, "web", images=pictures)
-            )
-        updated = await self.history.touch(thread, text)
-        return {
-            "thread": updated.payload(),
-            "reply": message_payload(reply.message),
-            "references": reply.references,
-            "energy": await self.persona.status(thread.scope),
-        }
+        key = request_key.strip() or new_id()
+        evidence = (text, tuple(picture.digest for picture in pictures))
+        fingerprint = hashlib.sha256(repr(evidence).encode()).hexdigest()
+        guard = (
+            self.foreground.request(thread.scope, key, fingerprint)
+            if self.foreground is not None
+            else nullcontext()
+        )
+        async with guard as receipt:
+            if receipt is not None and receipt.cached is not None:
+                return receipt.cached
+            references = ()
+            if receipt is not None and receipt.recovered is not None:
+                reply_message = receipt.recovered
+            else:
+                prepared = await self.vision.prepare(text, pictures)
+                with self.focus.turn(thread.scope):
+                    reply = await self.conversation.reply(
+                        IncomingMessage(
+                            thread.scope,
+                            prepared,
+                            "web",
+                            images=pictures,
+                            request_id=receipt.message_id
+                            if receipt is not None
+                            else None,
+                        )
+                    )
+                reply_message = message_payload(reply.message)
+                references = reply.references
+            updated = await self.history.touch(thread, text)
+            payload = {
+                "thread": updated.payload(),
+                "reply": reply_message,
+                "references": references,
+                "energy": await self.persona.status(thread.scope),
+            }
+            if self.foreground is not None and receipt is not None:
+                await self.foreground.complete(thread.scope, key, receipt, payload)
+            return payload
 
     async def memory(
         self, thread_id: str, q: Annotated[str, Query(max_length=500)] = ""

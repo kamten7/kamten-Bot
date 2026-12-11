@@ -18,10 +18,12 @@ from kamten.channels.web.creative import creative_router
 from kamten.channels.web.demo import demo_router
 from kamten.channels.web.frames import frame_router
 from kamten.channels.web.routes import WebPanel
+from kamten.channels.web.workshop import workshop_router
 from kamten.focus.android import AndroidBridge
 from kamten.focus.modes import FocusDenied
 from kamten.media.images import IMAGE_BUDGET, MAX_BYTES
 from kamten.models.client import ModelError
+from kamten.workshop.policy import AdmissionDenied
 from kamten_ui import ROOT as WEB_ROOT
 
 LOGGER = logging.getLogger(__name__)
@@ -75,7 +77,7 @@ async def browser_boundary(
         response = await call_next(request)
     except ModelError:
         response = problem("模型暂未成功回复，请稍后重试", 502)
-    except FocusDenied as exc:
+    except (FocusDenied, AdmissionDenied) as exc:
         response = problem(str(exc), 409)
     except ValueError:
         response = problem(INVALID_INPUT, 400)
@@ -102,7 +104,7 @@ async def index() -> FileResponse:
 
 async def asset(name: str) -> FileResponse:
     """只发行工作台需要的两项静态资源。"""
-    if name not in {"app.js", "focus.js", "frames.js", "style.css"}:
+    if name not in {"app.js", "focus.js", "frames.js", "style.css", "workshop.js"}:
         raise HTTPException(404)
     return FileResponse(WEB_ROOT / "assets" / name)
 
@@ -161,6 +163,8 @@ def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, http_error)
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.include_router(panel.router())
+    if panel.runner is not None:
+        app.include_router(workshop_router(panel, panel.runner), prefix="/api")
     adb = os.getenv("KAMTEN_FOCUS_ADB")
     android = (
         AndroidBridge(
