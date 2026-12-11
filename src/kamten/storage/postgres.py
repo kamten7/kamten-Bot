@@ -92,6 +92,27 @@ MIGRATIONS = (
     INSERT INTO kamten_task_notices(task_id)
         SELECT id FROM kamten_tasks WHERE state IN ('done','failed','timeout','cancelled','interrupted');
     """,
+    """
+    CREATE TABLE kamten_workshop_options (
+        scope text PRIMARY KEY, enabled boolean NOT NULL, paused boolean NOT NULL,
+        scheduled boolean NOT NULL, events boolean NOT NULL, policy text NOT NULL,
+        start_hour int NOT NULL, end_hour int NOT NULL, cooldown int NOT NULL,
+        daily_limit int NOT NULL, prompt text NOT NULL, demo_seconds int NOT NULL
+    );
+    CREATE TABLE kamten_workshop_runs (
+        id text PRIMARY KEY, scope text NOT NULL, trigger text NOT NULL,
+        request_key text NOT NULL, prompt text NOT NULL, demo_seconds int NOT NULL,
+        state text NOT NULL CHECK (state IN ('waiting','queued','paused','done','failed','cancelled')),
+        created_at timestamptz NOT NULL, UNIQUE(scope,trigger,request_key)
+    );
+    CREATE TABLE kamten_workshop_activity (
+        scope text NOT NULL, ticket text NOT NULL, until_at timestamptz NOT NULL,
+        PRIMARY KEY(scope,ticket)
+    );
+    CREATE UNIQUE INDEX kamten_workshop_one_active ON kamten_workshop_runs(scope)
+        WHERE state IN ('waiting','queued','paused');
+    CREATE INDEX kamten_workshop_runs_scope ON kamten_workshop_runs(scope,created_at DESC);
+    """,
 )
 
 
