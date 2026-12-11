@@ -37,6 +37,8 @@ from kamten.storage.cache import open_cache
 from kamten.tasks.commands import register_tasks, run_tasks
 from kamten.tasks.store import TaskStore
 from kamten.tasks.worker import TaskExecutor, Worker
+from kamten.workshop.runner import Runner
+from kamten.workshop.store import Workshop
 from kamten.storage.postgres import (
     PostgresStore,
     StorageError,
@@ -136,6 +138,9 @@ async def run_configured(
                 search=search,
                 jobs=jobs,
                 studio=Studio(archive, jobs),
+                runner=Runner(Workshop(pool), tasks)
+                if pool is not None and tasks is not None
+                else None,
                 offline_images=isinstance(provider, OfflineImageProvider),
                 tasks=tasks,
                 focus=focus,

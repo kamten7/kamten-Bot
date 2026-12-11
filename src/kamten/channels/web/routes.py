@@ -34,6 +34,7 @@ from kamten.memory.search import MemorySearch
 from kamten.persona.energy import Persona
 from kamten.tasks.notices import NoticeStore
 from kamten.tasks.store import TaskStore
+from kamten.workshop.runner import Runner
 
 
 def message_payload(message: Message) -> dict:
@@ -90,6 +91,7 @@ class WebPanel:
         tasks: TaskStore | None = None,
         focus: Focus | None = None,
         studio: Studio | None = None,
+        runner: Runner | None = None,
     ) -> None:
         """绑定已有组件，浏览器仅访问自身的会话范围。"""
         self.history, self.store, self.conversation = history, store, conversation
@@ -100,6 +102,7 @@ class WebPanel:
         self.tasks = tasks
         self.focus = focus if focus is not None else Focus()
         self.studio = studio
+        self.runner = runner
 
     def router(self) -> APIRouter:
         """注册公开路由，统一声明创建状态码与写请求校验。"""

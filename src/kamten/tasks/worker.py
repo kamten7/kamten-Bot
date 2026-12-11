@@ -40,12 +40,22 @@ class TaskExecutor:
         if task.kind == "demo":
             await asyncio.sleep(task.delay)
             return f"联调任务已完成。输入共 {len(task.prompt)} 个字符。\n任务说明：{task.prompt}"
+        if task.kind == "workshop" and task.delay:
+            await asyncio.sleep(task.delay)
+        if task.kind == "workshop" and (self._loop is None or task.delay):
+            return (
+                f"工坊报告\n目标 · {task.prompt}\n核对 · 已完成离线整理，等待人工检查。"
+            )
         if self._loop is None:
             return f"离线整理\n说明：{task.prompt}\n字数：{len(task.prompt)}"
         instruction = Message(
             new_id(),
             Role.SYSTEM,
-            "独立完成该文本任务并返回可交付的结果，说明不确定之处。",
+            (
+                "围绕指定目标整理工作报告，依次给出目标、产物和可验证的核对要点。"
+                if task.kind == "workshop"
+                else "独立完成该文本任务并返回可交付的结果，说明不确定之处。"
+            ),
             utc_now(),
         )
         request = Message(new_id(), Role.USER, task.prompt, utc_now())

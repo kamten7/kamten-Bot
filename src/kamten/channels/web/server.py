@@ -116,14 +116,36 @@ def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
             await asyncio.sleep(min(panel.focus.idle_seconds, 2))
             panel.focus.sweep()
 
+    async def automate() -> None:
+        """接续数据库中的工坊运行，存储暂不可用时稍后重试。"""
+        assert panel.runner is not None
+        while True:
+            try:
+                await panel.runner.tick()
+            except (
+                asyncpg.PostgresError,
+                asyncpg.InterfaceError,
+                OSError,
+                TimeoutError,
+            ) as exc:
+                LOGGER.warning("工坊调度暂不可用，错误类型为 %s", type(exc).__name__)
+            await asyncio.sleep(1)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         """启动定期清理，并随 HTTP 服务退出。"""
         watchdog = asyncio.create_task(expire())
+        scheduler = (
+            asyncio.create_task(automate()) if panel.runner is not None else None
+        )
         try:
             yield
         finally:
             watchdog.cancel()
+            if scheduler is not None:
+                scheduler.cancel()
+                with suppress(asyncio.CancelledError):
+                    await scheduler
             with suppress(asyncio.CancelledError):
                 await watchdog
 

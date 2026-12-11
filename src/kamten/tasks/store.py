@@ -1,5 +1,6 @@
 """保存任务、执行租约及按发生顺序排列的状态记录。"""
 
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -115,11 +116,20 @@ class TaskStore:
             task.attempts,
             task.detail,
         )
-        if task.state in FINAL_STATES:
+        if task.state in FINAL_STATES and task.kind != "workshop":
             await db.execute(
                 "INSERT INTO kamten_task_notices(task_id) VALUES ($1) ON CONFLICT DO NOTHING",
                 task.id,
             )
+
+    @asynccontextmanager
+    async def _transaction(self, connection: asyncpg.Connection | None):
+        """允许调用者与队列共享事务，保证工坊记录和任务同步落盘。"""
+        if connection is not None:
+            yield connection
+            return
+        async with self.pool.acquire() as db, db.transaction():
+            yield db
 
     async def submit(
         self,
@@ -131,18 +141,19 @@ class TaskStore:
         delay: int = 0,
         max_attempts: int = 1,
         request_key: str | None = None,
+        connection: asyncpg.Connection | None = None,
     ) -> Task:
         """验证任务参数并入队。重复请求编号返回原任务。"""
         prompt = prompt.strip()
-        if not 1 <= len(prompt) <= 4000 or kind not in {"text", "demo"}:
+        if not 1 <= len(prompt) <= 4000 or kind not in {"text", "demo", "workshop"}:
             raise ValueError("任务类型无效或说明超过 4000 字")
         if not 1 <= timeout <= 300 or not 1 <= max_attempts <= 3:
             raise ValueError("超时须在 1 到 300 秒之间，最多尝试 1 到 3 次")
-        if not 0 <= delay <= 60 or (kind != "demo" and delay):
-            raise ValueError("仅演示任务可设置 0 到 60 秒等待时间")
+        if not 0 <= delay <= 60 or (kind == "text" and delay):
+            raise ValueError("仅演示或工坊任务可设置 0 到 60 秒等待时间")
         if request_key is not None and not 1 <= len(request_key) <= 160:
             raise ValueError("请求编号长度无效")
-        async with self.pool.acquire() as db, db.transaction():
+        async with self._transaction(connection) as db:
             await lock_session(db, scope)
             if request_key is not None:
                 prior = await db.fetchrow(
@@ -279,9 +290,11 @@ class TaskStore:
             await self._event(db, Task.from_row(row))
             return True
 
-    async def cancel(self, scope: str, key: str) -> bool:
+    async def cancel(
+        self, scope: str, key: str, *, connection: asyncpg.Connection | None = None
+    ) -> bool:
         """撤回排队或执行中的任务，并使执行者的旧租约立即失效。"""
-        async with self.pool.acquire() as db, db.transaction():
+        async with self._transaction(connection) as db:
             row = await db.fetchrow(
                 """
                 UPDATE kamten_tasks SET state='cancelled',lease_token=NULL,lease_until=NULL,detail='user_cancelled'

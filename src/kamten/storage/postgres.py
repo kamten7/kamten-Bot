@@ -113,6 +113,20 @@ MIGRATIONS = (
         WHERE state IN ('waiting','queued','paused');
     CREATE INDEX kamten_workshop_runs_scope ON kamten_workshop_runs(scope,created_at DESC);
     """,
+    """
+    ALTER TABLE kamten_workshop_runs
+        ADD COLUMN task_id text REFERENCES kamten_tasks(id) ON DELETE SET NULL,
+        ADD COLUMN generation int NOT NULL DEFAULT 0,
+        ADD COLUMN report text,
+        ADD COLUMN finished_at timestamptz,
+        ADD COLUMN read_at timestamptz;
+    CREATE TABLE kamten_workshop_trace (
+        seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        run_id text NOT NULL REFERENCES kamten_workshop_runs(id) ON DELETE CASCADE,
+        phase text NOT NULL, observed_at timestamptz NOT NULL
+    );
+    CREATE INDEX kamten_workshop_trace_run ON kamten_workshop_trace(run_id,seq);
+    """,
 )
 
 

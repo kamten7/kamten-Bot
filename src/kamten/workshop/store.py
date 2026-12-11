@@ -174,7 +174,9 @@ class Workshop:
     async def recent(self, scope: str) -> list[dict]:
         """查询当前会话最近三十轮工坊运行。"""
         rows = await self.pool.fetch(
-            "SELECT * FROM kamten_workshop_runs WHERE scope=$1 ORDER BY created_at DESC,id DESC LIMIT 30",
+            """SELECT r.*, t.state AS task_state
+               FROM kamten_workshop_runs r LEFT JOIN kamten_tasks t ON t.id=r.task_id
+               WHERE r.scope=$1 ORDER BY r.created_at DESC,r.id DESC LIMIT 30""",
             scope,
         )
         return [dict(row) for row in rows]
