@@ -110,6 +110,7 @@ progress::-moz-progress-bar { background: #839961; }
 .upload-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .record header { color: var(--moss); font-size: 12px; margin-bottom: 6px; }
 .creation img { display: block; max-width: min(100%, 650px); max-height: 58vh; border-radius: 10px; margin-bottom: 12px; }
+.task-cancel { margin-inline-start: 14px; }
 .settings-list { max-width: 650px; }
 .setting { display: flex; justify-content: space-between; gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--line); }
 @media (max-width: 1020px) {

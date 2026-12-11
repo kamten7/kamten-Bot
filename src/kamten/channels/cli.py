@@ -31,6 +31,7 @@ from kamten.persona.energy import (
     load_persona,
 )
 from kamten.storage.cache import open_cache
+from kamten.tasks.commands import register_tasks, run_tasks
 from kamten.tasks.store import TaskStore
 from kamten.tasks.worker import TaskExecutor, Worker
 from kamten.storage.postgres import (
@@ -98,6 +99,7 @@ async def run_configured(
         )
         persona = Persona(load_persona(os.environ), energy_store)
         store = PostgresStore(pool) if pool is not None else MemoryStore()
+        tasks = TaskStore(pool) if pool is not None else None
         conversation = build_conversation(
             model,
             max_rounds=args.max_rounds,
@@ -107,6 +109,7 @@ async def run_configured(
             if journal is not None
             else None,
             persona=persona,
+            tasks=tasks,
         )
         if args.command == "web":
             provider = configured_creator(os.environ)
@@ -122,6 +125,7 @@ async def run_configured(
                 search=search,
                 jobs=ImageJobs(Archive(root), provider),
                 offline_images=isinstance(provider, OfflineImageProvider),
+                tasks=tasks,
             )
             async with maintain_idle(journal):
                 await serve(panel, args.port)
@@ -129,7 +133,11 @@ async def run_configured(
             switch = model.switch_preferred if model else lambda: False
             async with maintain_idle(journal):
                 await run_qq(
-                    qq_settings, conversation, switch_model=switch, persona=persona
+                    qq_settings,
+                    conversation,
+                    switch_model=switch,
+                    persona=persona,
+                    tasks=tasks,
                 )
         else:
             session = settings.session if args.session is None else args.session
@@ -217,6 +225,7 @@ def main(argv: list[str] | None = None) -> int:
     browser = commands.add_parser("web", help="启动本地浏览器界面")
     browser.add_argument("--port", type=int, default=8765)
     register_media(commands)
+    register_tasks(commands)
     worker = commands.add_parser("worker", help="执行持久化后台任务")
     worker.add_argument("--concurrency", type=int, default=2)
     memory = commands.add_parser("memory", help="管理持久记忆")
@@ -257,6 +266,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
+        if args.command == "task":
+            asyncio.run(run_tasks(args, settings.database_url, settings.session))
+            return 0
         if args.command == "worker":
             asyncio.run(run_worker(settings, model, args.concurrency))
             return 0

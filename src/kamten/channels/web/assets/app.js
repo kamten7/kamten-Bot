@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const labels = { chat: "新对话", memory: "记忆", create: "创作", settings: "设置" };
+const labels = { chat: "新对话", memory: "记忆", create: "创作", tasks: "任务", settings: "设置" };
 const state = { active: null, view: "chat", threads: [], config: null, files: [], busy: false,
     opening: null, refs: new Map(), version: 0 };
 
@@ -128,6 +128,8 @@ function show(view) {
 
 async function openThread(thread) {
     state.active = thread;
+    selectedTask = null;
+    $("task-detail").replaceChildren();
     const version = ++state.version;
     localStorage.setItem("kamten-thread", thread.id);
     show("chat");
@@ -267,9 +269,98 @@ async function refreshMemory(query = "") {
     }) : [textNode("p", query ? "没有匹配的记忆。" : "这个会话还没有记忆。", "muted")]));
 }
 
+const taskLabels = {queued:"排队", running:"执行中", done:"已完成", failed:"失败",
+    timeout:"超时", cancelled:"已取消", interrupted:"已中断"};
+let tasksLoading = false;
+let selectedTask = null;
+
+function taskStatus(value) {
+    return taskLabels[value] || value;
+}
+
+async function showTask(thread, id) {
+    // 及时切换会话时仅把请求结果显示在其所属页面。
+    const result = await api(base(thread) + "/tasks/" + encodeURIComponent(id));
+    if (state.active?.id !== thread.id || state.view !== "tasks" || selectedTask !== id) return;
+    const panel = document.createElement("article");
+    panel.className = "record";
+    panel.append(textNode("header", taskStatus(result.state) + " · " + result.id));
+    if (result.result) {
+        panel.append(textNode("div", result.result));
+        const download = textNode("button", "下载文本报告", "link");
+        download.addEventListener("click", () => {
+            const url = URL.createObjectURL(new Blob([result.result], {type:"text/plain;charset=utf-8"}));
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = "kamten-task-" + result.id + ".txt";
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 500);
+        });
+        panel.append(download);
+    }
+    const trace = document.createElement("details");
+    trace.append(textNode("summary", "状态记录"), ...result.events.map((event) =>
+        textNode("p", new Date(event.created_at).toLocaleTimeString() + " · " + taskStatus(event.state))));
+    panel.append(trace);
+    $("task-detail").replaceChildren(panel);
+}
+
+async function refreshTasks() {
+    const list = $("task-list");
+    $("task-submit").disabled = !state.config?.tasks;
+    if (!state.config?.tasks || !state.active) {
+        list.replaceChildren(textNode("p", state.config?.tasks ? "这个会话还没有任务。" : "使用本地数据库配置启动后可提交后台任务。", "muted"));
+        return;
+    }
+    if (tasksLoading) return;
+    tasksLoading = true;
+    const thread = state.active;
+    try {
+        const tasks = await api(base(thread) + "/tasks");
+        if (state.active?.id !== thread.id || state.view !== "tasks") return;
+        list.replaceChildren(...(tasks.length ? tasks.map((task) => {
+            const row = document.createElement("article");
+            row.className = "record";
+            const open = textNode("button", taskStatus(task.state) + " · " + task.prompt.slice(0,55), "link");
+            open.addEventListener("click", safely(async () => {
+                selectedTask = task.id;
+                await showTask(thread, task.id);
+            }));
+            row.append(open);
+            if (task.state === "queued" || task.state === "running") {
+                const cancel = textNode("button", "取消任务", "link task-cancel");
+                cancel.addEventListener("click", safely(async () => {
+                    await api(base(thread) + "/tasks/" + task.id + "/cancel", {method:"POST"});
+                    await refreshTasks();
+                }));
+                row.append(cancel);
+            }
+            return row;
+        }) : [textNode("p", "这个会话还没有任务。", "muted")]));
+        if (selectedTask) await showTask(thread, selectedTask);
+    } finally { tasksLoading = false; }
+}
+
+async function submitTask(event) {
+    event.preventDefault();
+    $("task-submit").disabled = true;
+    try {
+        const thread = await obtainThread();
+        show("tasks");
+        const form = new URLSearchParams({text:$("task-input").value,request_key:crypto.randomUUID()});
+        if ($("task-demo").checked) form.set("demo_seconds","8");
+        const task = await api(base(thread) + "/tasks", {method:"POST",body:form});
+        selectedTask = task.id;
+        $("task-input").value = "";
+        notice("任务已排队。你可以继续聊天。");
+        await refreshTasks();
+    } finally { $("task-submit").disabled = false; }
+}
+
 async function navigate(view) {
     show(view);
     if (view === "memory") await refreshMemory();
+    if (view === "tasks") await refreshTasks();
 }
 
 function bind() {
@@ -296,6 +387,8 @@ function bind() {
     }));
     document.querySelectorAll("[data-view]").forEach((nav) => nav.addEventListener("click", safely(() => navigate(nav.dataset.view))));
     $("chat-form").addEventListener("submit", sendMessage);
+    $("task-form").addEventListener("submit", safely(submitTask));
+    setInterval(() => { if (state.view === "tasks") safely(refreshTasks)(); }, 2000);
     $("chat-input").addEventListener("input", resizeInput);
     $("chat-input").addEventListener("keydown", (event) => {
         if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {

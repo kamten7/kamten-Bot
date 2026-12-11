@@ -17,6 +17,7 @@
         <button type="button" data-view="chat" aria-current="page"><span class="icon icon-chat" aria-hidden="true"></span> 对话</button>
         <button type="button" data-view="memory"><span class="icon icon-memory" aria-hidden="true"></span> 记忆</button>
         <button type="button" data-view="create"><span class="icon icon-create" aria-hidden="true"></span> 创作</button>
+        <button type="button" data-view="tasks"><span class="icon icon-memory" aria-hidden="true"></span> 任务</button>
         <button type="button" data-view="settings"><span class="icon icon-settings" aria-hidden="true"></span> 设置</button>
       </nav>
       <div class="sidebar-rule"></div>
@@ -81,6 +82,17 @@
           <div><button class="primary" id="create-button">生成图片</button><span id="create-mode" class="muted"></span></div>
         </form>
         <div id="create-output" class="creation"></div>
+      </section>
+
+      <section id="tasks-view" class="tool-view" hidden aria-label="后台任务">
+        <form id="task-form" class="inline-form">
+          <label for="task-input">交给后台处理</label>
+          <textarea id="task-input" rows="3" maxlength="4000" placeholder="例如：整理三条系统设计复习要点" required></textarea>
+          <label class="upload-field"><input id="task-demo" type="checkbox" checked> 使用 8 秒联调任务</label>
+          <div><button id="task-submit" class="primary">提交任务</button></div>
+        </form>
+        <div id="task-list" class="records" aria-live="polite"></div>
+        <div id="task-detail" class="records"></div>
       </section>
 
       <section id="settings-view" class="tool-view" hidden aria-label="设置">

@@ -4,11 +4,18 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from contextvars import ContextVar
 from enum import StrEnum
 from typing import Protocol
 from uuid import uuid4
 
 from kamten.media.images import Picture
+
+
+# 通过程序提供当前会话和消息编号，模型参数无法选择其他会话。
+active_task_turn: ContextVar[tuple[str, str] | None] = ContextVar(
+    "active_task_turn", default=None
+)
 
 
 class Role(StrEnum):
@@ -207,7 +214,11 @@ class Conversation:
             model_input = (
                 replace(user, images=incoming.images) if incoming.images else user
             )
-            answer = await self._model.respond((*context, *history, model_input))
+            turn = active_task_turn.set((incoming.session_id, user.id))
+            try:
+                answer = await self._model.respond((*context, *history, model_input))
+            finally:
+                active_task_turn.reset(turn)
             if not answer.strip():
                 raise ValueError("模型返回了空回复")
             assistant = self._message(Role.ASSISTANT, answer)

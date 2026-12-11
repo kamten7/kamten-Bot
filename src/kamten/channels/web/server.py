@@ -24,6 +24,7 @@ from kamten.memory.journal import Journal
 from kamten.memory.search import MemorySearch
 from kamten.models.client import ModelError
 from kamten.persona.energy import Persona
+from kamten.tasks.store import TaskStore
 
 LOGGER = logging.getLogger(__name__)
 ASSETS = Path(__file__).parent / "assets"
@@ -109,6 +110,7 @@ class WebPanel:
         search: MemorySearch | None,
         jobs: ImageJobs,
         offline_images: bool = True,
+        tasks: TaskStore | None = None,
     ) -> None:
         """绑定已有组件，浏览器仅访问自身的会话范围。"""
         self.history, self.store, self.conversation = history, store, conversation
@@ -116,6 +118,7 @@ class WebPanel:
         self.offline, self.journal, self.search = offline, journal, search
         self.jobs = jobs
         self.offline_images = offline_images
+        self.tasks = tasks
 
     def application(self) -> web.Application:
         """注册页面资源和 JSON 接口。"""
@@ -133,9 +136,61 @@ class WebPanel:
                 web.post("/api/threads/{id}/memory", self.note),
                 web.post("/api/threads/{id}/images", self.generate),
                 web.get("/api/threads/{id}/images/{job}", self.image),
+                web.get("/api/threads/{id}/tasks", self.list_tasks),
+                web.post("/api/threads/{id}/tasks", self.submit_task),
+                web.get("/api/threads/{id}/tasks/{task}", self.task_detail),
+                web.post("/api/threads/{id}/tasks/{task}/cancel", self.cancel_task),
             ]
         )
         return app
+
+    def _task_store(self) -> TaskStore:
+        """要求当前网页启用 PostgreSQL 后台任务。"""
+        if self.tasks is None:
+            raise web.HTTPConflict(reason="请用本地数据库配置启动后台任务")
+        return self.tasks
+
+    async def list_tasks(self, request: web.Request) -> web.Response:
+        """列出当前 Web 会话最近的任务。"""
+        thread = await self._thread(request)
+        jobs = await self._task_store().recent(thread.scope)
+        return web.json_response([task.public() for task in jobs])
+
+    async def submit_task(self, request: web.Request) -> web.Response:
+        """只在已授权的当前会话提交任务。"""
+        thread = await self._thread(request)
+        form = await request.post()
+        prompt = text_field(form.get("text"), 4000)
+        seconds = text_field(form.get("demo_seconds", ""), 3)
+        key = text_field(form.get("request_key", ""), 160) or None
+        task = await self._task_store().submit(
+            thread.scope,
+            prompt,
+            kind="demo" if seconds else "text",
+            delay=int(seconds) if seconds else 0,
+            request_key=key,
+        )
+        return web.json_response(task.public(), status=201)
+
+    async def task_detail(self, request: web.Request) -> web.Response:
+        """返回同会话任务的产物和状态记录。"""
+        thread = await self._thread(request)
+        store = self._task_store()
+        task = await store.get(thread.scope, request.match_info["task"])
+        if task is None:
+            raise web.HTTPNotFound(reason="当前会话找不到任务")
+        return web.json_response(
+            {**task.public(), "events": await store.events(thread.scope, task.id)}
+        )
+
+    async def cancel_task(self, request: web.Request) -> web.Response:
+        """撤回当前会话尚未结束的任务。"""
+        thread = await self._thread(request)
+        if not await self._task_store().cancel(
+            thread.scope, request.match_info["task"]
+        ):
+            raise web.HTTPConflict(reason="当前会话没有可取消的任务")
+        return web.json_response({"cancelled": True})
 
     async def index(self, request: web.Request) -> web.StreamResponse:
         """提供浏览器工作台主页。"""
@@ -155,6 +210,7 @@ class WebPanel:
             "persistent": self.journal is not None,
             "name": self.persona.options.name,
             "offlineImages": self.offline_images,
+            "tasks": self.tasks is not None,
         }
 
     async def state(self, request: web.Request) -> web.Response:

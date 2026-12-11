@@ -20,6 +20,7 @@ from kamten.channels.qq.chat import QQChat, QQOutbound, QQPolicy
 from kamten.channels.qq.onebot import Event, Gateway, numeric_id
 from kamten.channels.qq.queue import ChatQueue
 from kamten.persona.energy import Persona
+from kamten.tasks.store import TaskStore
 
 LOGGER = logging.getLogger(__name__)
 SOCKET_LOG = logging.Logger("kamten.channels.qq.socket", level=logging.WARNING)
@@ -120,6 +121,7 @@ async def run_qq(
     debounce: float = 1.0,
     reconnect_delay: float = 1.0,
     persona: Persona | None = None,
+    tasks: TaskStore | None = None,
 ) -> None:
     """连接网关并持续接收事件，遇到可恢复的连接故障时等待后重试。
 
@@ -140,6 +142,7 @@ async def run_qq(
         QQOutbound(gateway, file_root=settings.file_root),
         switch_model=switch_model,
         persona=persona,
+        tasks=tasks,
         media=media,
     )
     # 队列的生命周期跨越多次连接，重连时仍能识别本进程处理过的事件。

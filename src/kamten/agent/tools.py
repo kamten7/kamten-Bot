@@ -127,8 +127,8 @@ class ToolRegistry:
             return result("tool_failed")
 
 
-def builtin_tools() -> ToolRegistry:
-    """注册文本字符统计和 UTC 时间查询两项只读工具。"""
+def builtin_tools(*extra: Tool) -> ToolRegistry:
+    """注册两项内置只读工具，可显式加入渠道工具。"""
 
     async def count_text(arguments: dict[str, Any]) -> dict[str, int]:
         """返回输入文本的 Unicode 码点数。"""
@@ -157,5 +157,6 @@ def builtin_tools() -> ToolRegistry:
                 {"type": "object", "properties": {}, "additionalProperties": False},
                 current_time,
             ),
+            *extra,
         )
     )

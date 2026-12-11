@@ -30,6 +30,8 @@ from kamten.persona.energy import Persona
 from kamten.channels.qq.followup import FollowUps
 from kamten.channels.qq.media import QQMedia
 
+from kamten.tasks.store import TaskStore
+
 LOGGER = logging.getLogger(__name__)
 TEXT_LIMIT = 1000
 INPUT_LIMIT = 8000
@@ -148,6 +150,7 @@ class QQChat:
         switch_model: Callable[[], bool],
         persona: Persona | None = None,
         media: QQMedia | None = None,
+        tasks: TaskStore | None = None,
     ) -> None:
         """绑定授权范围、会话服务、消息发送和模型切换函数。"""
         self.policy = policy
@@ -157,6 +160,7 @@ class QQChat:
         self._paused = False
         self._persona = persona
         self._media = media
+        self._tasks = tasks
         self._quiet = False
         self.followups = (
             FollowUps(outbound.reply, persona.permits_followup)
@@ -207,6 +211,9 @@ class QQChat:
                     await self._media_command(
                         event, command, text[len(command) :].strip()
                     )
+                continue
+            if command == "/task":
+                await self._task_command(event, text[len(command) :].strip())
                 continue
             if command in COMMANDS:
                 if self.policy.is_admin(event):
@@ -304,6 +311,50 @@ class QQChat:
                 and reply.message.text.rstrip().endswith(("？", "?"))
             ):
                 self.followups.schedule(anchor, self._persona.options.followup_seconds)
+
+    async def _task_command(self, event: Event, text: str) -> None:
+        """支持当前 QQ 会话的任务提交、查询和取消。"""
+        action, _, value = text.partition(" ")
+        value = value.strip()
+        if self._tasks is None:
+            await self._outbound.reply(event, "当前未配置后台任务数据库。")
+            return
+        if action == "submit" and value and not self._paused:
+            try:
+                task = await self._tasks.submit(
+                    event.session,
+                    value,
+                    request_key=f"qq-message:{event.message_id}"
+                    if event.message_id is not None
+                    else None,
+                )
+                answer = "已入队，任务号：" + task.id
+            except ValueError as exc:
+                answer = str(exc)
+        elif action == "status" and value:
+            task = await self._tasks.get(event.session, value)
+            answer = "当前会话找不到任务。"
+            if task:
+                answer = f"{task.id} · {task.state.value}" + (
+                    "\n" + task.result[:500] if task.result else ""
+                )
+        elif action == "cancel" and value:
+            answer = (
+                "已取消。"
+                if await self._tasks.cancel(event.session, value)
+                else "没有可取消的任务。"
+            )
+        elif action == "list":
+            items = await self._tasks.recent(event.session)
+            answer = (
+                "\n".join(f"{item.id} · {item.state.value}" for item in items[:8])
+                or "暂无任务。"
+            )
+        else:
+            answer = (
+                "/task submit 内容、/task list、/task status 编号、/task cancel 编号"
+            )
+        await self._outbound.reply(event, answer)
 
     async def _media_command(self, event: Event, command: str, query: str) -> None:
         """处理合并转发翻页及本群快照的保存和搜索。"""
