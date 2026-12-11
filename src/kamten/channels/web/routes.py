@@ -14,6 +14,7 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
 from kamten.application.conversation import (
     Conversation,
@@ -23,6 +24,7 @@ from kamten.application.conversation import (
     new_id,
 )
 from kamten.channels.web.history import WebHistory, WebThread
+from kamten.focus.modes import Focus, Mode
 from kamten.media.images import IMAGE_BUDGET, MAX_BYTES, Picture, decode_picture
 from kamten.media.jobs import ImageJobs
 from kamten.media.vision import Vision
@@ -54,6 +56,20 @@ async def require_browser_write(
         raise HTTPException(403, "请从本机界面发起操作")
 
 
+class EnterFocus(BaseModel):
+    """由用户显式提交的模式选择。"""
+
+    # 要进入的聚焦模式。
+    mode: Mode
+
+
+class FocusTicket(BaseModel):
+    """需要匹配当前模式的操作标识。"""
+
+    # 进入时签发的授权编号。
+    token: str
+
+
 class WebPanel:
     """复用现有助手服务实现本机浏览器入口。"""
 
@@ -71,6 +87,7 @@ class WebPanel:
         jobs: ImageJobs,
         offline_images: bool = True,
         tasks: TaskStore | None = None,
+        focus: Focus | None = None,
     ) -> None:
         """绑定已有组件，浏览器仅访问自身的会话范围。"""
         self.history, self.store, self.conversation = history, store, conversation
@@ -79,6 +96,7 @@ class WebPanel:
         self.jobs = jobs
         self.offline_images = offline_images
         self.tasks = tasks
+        self.focus = focus if focus is not None else Focus()
 
     def router(self) -> APIRouter:
         """注册公开路由，统一声明创建状态码与写请求校验。"""
@@ -151,7 +169,37 @@ class WebPanel:
             methods=["POST"],
             dependencies=write,
         )
+        router.add_api_route(
+            "/threads/{thread_id}/focus", self.focus_state, methods=["GET"]
+        )
+        router.add_api_route(
+            "/threads/{thread_id}/focus",
+            self.enter_focus,
+            methods=["POST"],
+            dependencies=write,
+        )
+        router.add_api_route(
+            "/threads/{thread_id}/focus/exit",
+            self.exit_focus,
+            methods=["POST"],
+            dependencies=write,
+        )
         return router
+
+    async def focus_state(self, thread_id: str) -> dict:
+        """查看当前会话的聚焦状态。"""
+        thread = await self._thread(thread_id)
+        return self.focus.snapshot(thread.scope)
+
+    async def enter_focus(self, thread_id: str, choice: EnterFocus) -> dict:
+        """按用户请求激活当前会话的指定模式。"""
+        thread = await self._thread(thread_id)
+        return self.focus.enter(thread.scope, choice.mode)
+
+    async def exit_focus(self, thread_id: str, ticket: FocusTicket) -> dict:
+        """退出编号匹配的模式并释放临时上下文。"""
+        thread = await self._thread(thread_id)
+        return self.focus.exit(thread.scope, ticket.token)
 
     def _task_store(self) -> TaskStore:
         """要求当前网页启用 PostgreSQL 后台任务。"""
@@ -269,9 +317,10 @@ class WebPanel:
             raise ValueError
         pictures = tuple([await photo(upload) for upload in (images or ())])
         prepared = await self.vision.prepare(text, pictures)
-        reply = await self.conversation.reply(
-            IncomingMessage(thread.scope, prepared, "web", images=pictures)
-        )
+        with self.focus.turn(thread.scope):
+            reply = await self.conversation.reply(
+                IncomingMessage(thread.scope, prepared, "web", images=pictures)
+            )
         updated = await self.history.touch(thread, text)
         return {
             "thread": updated.payload(),

@@ -17,6 +17,7 @@ from kamten.media.archive import Archive
 from kamten.media.creation import OfflineImageProvider, configured_creator
 from kamten.media.jobs import ImageJobs
 from kamten.config.settings import Settings, SettingsError, load_settings
+from kamten.focus.modes import Focus
 from kamten.media.commands import register_media, run_media
 from kamten.media.images import IMAGE_BUDGET, PictureCache
 from kamten.media.vision import configured_vision
@@ -101,6 +102,11 @@ async def run_configured(
         persona = Persona(load_persona(os.environ), energy_store)
         store = PostgresStore(pool) if pool is not None else MemoryStore()
         tasks = TaskStore(pool) if pool is not None else None
+        focus = (
+            Focus(int(os.getenv("KAMTEN_FOCUS_IDLE_SECONDS", "120")))
+            if args.command in {"api", "web"}
+            else None
+        )
         conversation = build_conversation(
             model,
             max_rounds=args.max_rounds,
@@ -111,6 +117,7 @@ async def run_configured(
             else None,
             persona=persona,
             tasks=tasks,
+            focus=focus,
         )
         if args.command in {"api", "web"}:
             provider = configured_creator(os.environ)
@@ -127,6 +134,7 @@ async def run_configured(
                 jobs=ImageJobs(Archive(root), provider),
                 offline_images=isinstance(provider, OfflineImageProvider),
                 tasks=tasks,
+                focus=focus,
             )
             async with maintain_idle(journal):
                 await serve(panel, args.port, serve_assets=args.command == "web")

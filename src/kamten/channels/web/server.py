@@ -12,6 +12,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from uvicorn import Config, Server
 
 from kamten.channels.web.routes import WebPanel
+from kamten.focus.modes import FocusDenied
 from kamten.media.images import IMAGE_BUDGET, MAX_BYTES
 from kamten.models.client import ModelError
 from kamten_ui import ROOT as WEB_ROOT
@@ -67,6 +68,8 @@ async def browser_boundary(
         response = await call_next(request)
     except ModelError:
         response = problem("模型暂未成功回复，请稍后重试", 502)
+    except FocusDenied as exc:
+        response = problem(str(exc), 409)
     except ValueError:
         response = problem(INVALID_INPUT, 400)
     except (
