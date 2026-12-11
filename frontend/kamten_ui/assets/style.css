@@ -318,3 +318,62 @@ h2 { font-weight: 400; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ---------- 窄屏：信号栏变抽屉，台位铺满 ---------- */
+@media (max-width: 1100px) {
+  .top { padding: 0 16px; gap: 8px; }
+  .brand { flex: 0 0 auto; }
+  .brand span { display: none; }
+  .onair { flex: 0 0 auto; gap: 10px; }
+  .local-state { display: none; }
+  .body { grid-template-columns: 240px minmax(0, 1fr); }
+  .signal {
+    display: none; position: fixed; z-index: 30; top: 72px; right: 0; bottom: 0;
+    width: min(300px, 86vw); background: #0b0d10; border-left: 1px solid var(--line);
+    box-shadow: -20px 0 40px #000000a6;
+  }
+  .signal.open { display: flex; }
+  .onair .context-toggle {
+    display: inline-flex; align-items: center; border: 1px solid var(--line);
+    background: transparent; color: var(--muted); padding: 5px 8px;
+    font: 9px/1 var(--font-mono); letter-spacing: .08em;
+  }
+  .deck { grid-template-columns: minmax(0, 1fr); }
+  .deck-meter { display: none; }
+  .deck-side { display: none; }
+  .deck-main { padding: 0; }
+}
+
+@media (max-width: 760px) {
+  .app { grid-template-rows: 64px minmax(0, 1fr) 108px; }
+  .top { padding: 0 12px; gap: 6px; height: 64px; }
+  .brand b { font-size: 12px; letter-spacing: .2em; }
+  .rec, .local-state { display: none !important; }
+  .top .mobile-toggle {
+    display: grid; width: 30px; height: 30px; flex: 0 0 30px;
+    font-size: 15px; color: var(--muted); border-color: var(--line);
+  }
+  .onair .context-toggle { padding: 5px 6px; }
+  .tuner { height: 64px; max-width: none; }
+  .ticks, .needle { display: none; }
+  .freqs { bottom: 8px; }
+  .freqs button { font-size: 8px; letter-spacing: 0; padding: 4px 0; }
+  .log {
+    display: none; position: fixed; z-index: 35; top: 64px; left: 0; bottom: 0;
+    width: min(280px, 84vw); background: #0b0d10; border-right: 1px solid var(--line);
+    box-shadow: 20px 0 40px #000000a6;
+  }
+  .log.open { display: flex; }
+  .signal { top: 64px; }
+  .body { grid-template-columns: minmax(0, 1fr); }
+  .timeline { padding: 14px 16px 10px; }
+  .welcome { padding: 36px 0; }
+  .message.user { padding-left: 22px; }
+  .tool-view { padding: 16px 16px 20px; }
+  .notice { top: 70px; left: 12px; right: 12px; transform: none; max-width: none; }
+  .deck { padding: 0 12px; }
+  #chat-input { font-size: 16px; }
+  .deck-row { gap: 8px; }
+  .icon-button, .send { width: 34px; height: 34px; flex-basis: 34px; }
+  .attachment-chip { font-size: 10px; }
+}
