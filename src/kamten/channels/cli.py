@@ -31,6 +31,8 @@ from kamten.persona.energy import (
     load_persona,
 )
 from kamten.storage.cache import open_cache
+from kamten.tasks.store import TaskStore
+from kamten.tasks.worker import TaskExecutor, Worker
 from kamten.storage.postgres import (
     PostgresStore,
     StorageError,
@@ -169,6 +171,18 @@ async def run_memory(args: argparse.Namespace, settings: Settings) -> None:
             raise ValueError("删除会话需要 --yes")
 
 
+async def run_worker(
+    settings: Settings, model: RoutedModel | None, concurrency: int
+) -> None:
+    """运行独立的任务执行器，持续等待 PostgreSQL 队列。"""
+    if settings.database_url is None:
+        raise StorageError("后台 worker 需要配置 PostgreSQL")
+    async with open_postgres(settings.database_url) as pool:
+        worker = Worker(TaskStore(pool), TaskExecutor(model), concurrency=concurrency)
+        print(f"后台 worker 已启动，并发数 {concurrency}", flush=True)
+        await worker.run()
+
+
 async def check_storage(settings: Settings) -> None:
     """分别检查已配置的 PostgreSQL 与 Redis 服务。"""
     if settings.database_url is None and settings.redis_url is None:
@@ -203,6 +217,8 @@ def main(argv: list[str] | None = None) -> int:
     browser = commands.add_parser("web", help="启动本地浏览器界面")
     browser.add_argument("--port", type=int, default=8765)
     register_media(commands)
+    worker = commands.add_parser("worker", help="执行持久化后台任务")
+    worker.add_argument("--concurrency", type=int, default=2)
     memory = commands.add_parser("memory", help="管理持久记忆")
     actions = memory.add_subparsers(dest="memory_action", required=True)
     note = actions.add_parser("note", help="保存一条会话笔记")
@@ -241,6 +257,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
+        if args.command == "worker":
+            asyncio.run(run_worker(settings, model, args.concurrency))
+            return 0
         if args.command == "media":
             asyncio.run(run_media(args, settings.session))
             return 0
