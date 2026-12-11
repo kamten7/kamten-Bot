@@ -204,6 +204,9 @@ async function sendMessage(event) {
     const text = field.value.trim();
     if (!text && !state.files.length) return;
     const submitted = state.files.slice();
+    // 提交后立刻清空输入框：消息已经发出，不该在等待回复时还留在框里。
+    if (field.value.trim() === text) field.value = "";
+    resizeInput();
     state.busy = true;
     $("send").disabled = true;
     notice();
@@ -253,7 +256,6 @@ async function sendMessage(event) {
         } else {
             waiting.remove();
         }
-        if (field.value.trim() === text) field.value = "";
         state.files = state.files.filter((file) => !submitted.includes(file));
         drawFiles();
         resizeInput();
@@ -262,6 +264,11 @@ async function sendMessage(event) {
         preview?.remove();
         waiting?.remove();
         $("welcome").hidden = Boolean($("messages").childElementCount);
+        // 发送失败时把原文放回输入框，方便直接重试；用户已经输入新内容就不覆盖。
+        if (!field.value.trim() && text) {
+            field.value = text;
+            resizeInput();
+        }
         notice(error.message, true);
     } finally {
         state.busy = false;
