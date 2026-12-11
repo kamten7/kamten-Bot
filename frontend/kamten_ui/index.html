@@ -3,266 +3,290 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#183431">
+  <meta name="theme-color" content="#0a0b0d">
   <title>kamten-Bot</title>
   <link rel="stylesheet" href="/assets/style.css">
   <script type="module" src="/assets/app.js"></script>
 </head>
 <body>
-  <div class="workspace">
-    <aside class="sidebar" id="sidebar" aria-label="工作台导航">
-      <div class="identity"><span class="brand-mark" aria-hidden="true">K</span><span>kamten-Bot</span></div>
-      <button class="new-thread" id="new-thread"><span aria-hidden="true">＋</span> 新对话</button>
-      <nav class="nav" aria-label="功能">
-        <button type="button" data-view="chat" aria-current="page"><span class="icon icon-chat" aria-hidden="true"></span> 对话</button>
-        <button type="button" data-view="memory"><span class="icon icon-memory" aria-hidden="true"></span> 记忆</button>
-        <button type="button" data-view="create"><span class="icon icon-create" aria-hidden="true"></span> 创作</button>
-        <button type="button" data-view="tasks"><span class="icon icon-memory" aria-hidden="true"></span> 任务</button>
-        <button type="button" data-view="focus"><span class="icon icon-create" aria-hidden="true"></span> 聚焦</button>
-        <button type="button" data-view="workshop"><span class="icon icon-memory" aria-hidden="true"></span> 工坊</button>
-        <button type="button" data-view="debug"><span class="icon icon-settings" aria-hidden="true"></span> 调试</button>
-        <button type="button" data-view="settings"><span class="icon icon-settings" aria-hidden="true"></span> 设置</button>
-      </nav>
-      <div class="sidebar-rule"></div>
-      <section class="recent" aria-label="会话历史">
-        <h2>最近对话</h2>
-        <div id="threads"></div>
-      </section>
-      <div class="sidebar-foot"><span class="dot"></span><span id="sidebar-state">本地工作台</span></div>
-    </aside>
-    <main class="main">
-      <header class="topbar">
-        <div class="page-heading">
-          <button class="icon-button mobile-toggle" id="toggle-nav" aria-label="切换导航" aria-controls="sidebar" aria-expanded="false">☰</button>
-          <h1 id="title">新对话</h1>
-        </div>
-        <div class="top-actions">
-          <button id="task-notice" type="button" class="link" hidden>查看任务结果</button>
-          <span class="local-state"><span class="dot"></span> 本地会话</span>
-          <button id="toggle-context" class="context-toggle" aria-controls="context" aria-expanded="false">会话状态</button>
-        </div>
-      </header>
-
-      <div class="notice" id="notice" role="status" hidden></div>
-
-      <section id="chat-view" class="chat-view">
-        <div class="timeline" id="timeline" role="log" aria-label="聊天记录" aria-live="polite">
-          <div class="welcome" id="welcome">
-            <div class="monogram" aria-hidden="true">K</div>
-            <h2 id="greeting">你好，我是 Kamten。</h2>
-            <p>今天想聊点什么？你也可以发张图给我。</p>
-          </div>
-          <div id="messages"></div>
-        </div>
-        <form class="composer-area" id="chat-form">
-          <div id="attachments" class="attachments" aria-label="待发送图片"></div>
-          <div class="composer">
-            <label for="image-input" class="icon-button attachment-button" title="添加图片" aria-label="添加图片"><span class="clip" aria-hidden="true"></span></label>
-            <input class="file-input" id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
-            <textarea id="chat-input" rows="1" maxlength="8000" aria-label="消息" placeholder="发一条消息…"></textarea>
-            <button id="send" type="submit" class="send" aria-label="发送" title="发送">↑</button>
-          </div>
-          <div class="composer-help">Enter 发送<span aria-hidden="true"> · </span>Shift + Enter 换行</div>
-        </form>
-      </section>
-
-      <section id="memory-view" class="tool-view" hidden aria-label="记忆">
-        <form id="memory-search" class="inline-form">
-          <label for="memory-query">搜索当前会话的记忆</label>
-          <div><input id="memory-query" type="search" maxlength="500" placeholder="输入关键词"><button class="primary">搜索</button></div>
-        </form>
-        <form id="note-form" class="inline-form">
-          <label for="note-input">添加会话笔记</label>
-          <div><input id="note-input" maxlength="600" placeholder="想让她记住什么？" required><button class="primary">保存</button></div>
-        </form>
-        <div id="memory-list" class="records"></div>
-      </section>
-
-      <section id="create-view" class="tool-view" hidden aria-label="创作">
-        <form id="create-form" class="inline-form">
-          <label for="create-input">你想画什么？</label>
-          <textarea id="create-input" rows="4" maxlength="2000" placeholder="例如：一张暖色系的旅行海报" required></textarea>
-          <label class="upload-field">参考图（可选）<input id="reference-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label>
-          <div><button class="primary" id="create-button">生成图片</button><span id="create-mode" class="muted"></span></div>
-        </form>
-        <div id="create-output" class="creation"></div>
-      </section>
-
-      <section id="tasks-view" class="tool-view" hidden aria-label="后台任务">
-        <form id="task-form" class="inline-form">
-          <label for="task-input">交给后台处理</label>
-          <textarea id="task-input" rows="3" maxlength="4000" placeholder="例如：整理三条系统设计复习要点" required></textarea>
-          <label class="upload-field"><input id="task-demo" type="checkbox" checked> 使用 8 秒联调任务</label>
-          <div><button id="task-submit" class="primary">提交任务</button></div>
-        </form>
-        <div id="task-list" class="records" aria-live="polite"></div>
-        <div id="task-detail" class="records"></div>
-      </section>
-
-      <section id="focus-view" class="tool-view" hidden aria-label="聚焦工作台">
-        <div class="focus-row">
-          <label>模式 <select id="focus-mode">
-            <option value="creative">创作项目</option>
-            <option value="browser">浏览器演示</option>
-            <option value="android">Android 演示</option>
-            <option value="camera">相机与视频帧</option>
-          </select></label>
-          <button class="primary" type="button" id="focus-enter">进入</button>
-          <button class="link" type="button" id="focus-exit" disabled>退出</button>
-        </div>
-        <p id="focus-status" role="status"></p>
-        <p id="focus-tool-list" class="muted"></p>
-        <p id="focus-summary" class="muted"></p>
-        <div id="focus-creative" class="focus-card" hidden>
-          <label>已有项目 <select id="focus-projects"></select></label>
-          <label>项目名称 <input id="focus-title" maxlength="120"></label>
-          <label>提示词 <textarea id="focus-prompt" rows="4" maxlength="2000"></textarea></label>
-          <div class="focus-row">
-            <button class="primary" type="button" id="focus-project-create">新建项目</button>
-            <button class="link" type="button" id="focus-extract">带入最近消息</button>
-          </div>
-          <label>角色名称 <input id="focus-role-name" maxlength="120"></label>
-          <label>角色图片 <input type="file" id="focus-role-file" accept="image/png,image/jpeg,image/webp,image/gif"></label>
-          <div class="focus-row">
-            <button class="link" type="button" id="focus-role-add">添加角色素材</button>
-            <label>生成时使用 <select id="focus-role"></select></label>
-          </div>
-          <button class="primary" type="button" id="focus-render">生成并保存</button>
-          <img id="focus-creative-image" alt="项目图像" hidden>
-        </div>
-        <div id="focus-demo" class="focus-card" hidden>
-          <button class="link" type="button" id="focus-android-connect" hidden>连接本机模拟器</button>
-          <p id="focus-demo-source" class="muted"></p>
-          <div class="demo-board" aria-label="自建测试控件">
-            <strong id="focus-demo-state"></strong>
-            <div id="focus-demo-controls" class="focus-row"></div>
-          </div>
-          <div class="focus-row">
-            <button class="link" type="button" id="focus-capture">查看快照</button>
-            <button class="link" type="button" id="focus-macro-save">保存宏</button>
-            <button class="link" type="button" id="focus-macro-play">回放宏</button>
-          </div>
-          <img id="focus-screenshot" alt="演示控件快照" hidden>
-          <p id="focus-demo-feedback" class="muted" role="status"></p>
-          <details><summary>宏的操作记录</summary><pre id="focus-demo-steps"></pre></details>
-        </div>
-        <div id="focus-camera" class="focus-card" hidden>
-          <div class="focus-row">
-            <button class="primary" type="button" id="focus-camera-open">授权并开启相机</button>
-            <button class="link" type="button" id="focus-frame-capture" disabled>采集三帧</button>
-            <button class="link" type="button" id="focus-camera-stop">停止并撤销</button>
-          </div>
-          <video id="focus-video-preview" muted playsinline hidden></video>
-          <label>测试图片（两到三张）
-            <input type="file" id="focus-frame-images" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
-          </label>
-          <button class="link" type="button" id="focus-frame-upload">分析测试图片</button>
-          <label>本地测试视频 <input type="file" id="focus-frame-video" accept="video/*"></label>
-          <button class="link" type="button" id="focus-video-upload">从视频分析三帧</button>
-          <p class="muted" id="focus-frame-result" role="status"></p>
-        </div>
-      </section>
-
-      <section id="workshop-view" class="tool-view" hidden aria-label="工坊">
-        <p id="workshop-unavailable" class="muted" hidden>用本地 PostgreSQL 配置启动后可使用工坊。</p>
-        <form id="workshop-options" class="focus-card focus-options">
-          <div class="focus-row">
-            <label><input type="checkbox" name="enabled"> 启用工坊</label>
-            <label><input type="checkbox" name="paused"> 暂停</label>
-            <label><input type="checkbox" name="scheduled"> 每日时段触发</label>
-            <label><input type="checkbox" name="events"> 事件触发</label>
-          </div>
-          <label>收到前台消息时 <select name="policy">
-            <option value="continue">继续工作</option>
-            <option value="pause">暂停，回复后恢复</option>
-            <option value="buffer">继续，并合并发言记录</option>
-          </select></label>
-          <div class="focus-row">
-            <label>UTC 起始小时 <input type="number" name="start_hour" min="0" max="23" value="0" required></label>
-            <label>UTC 结束小时 <input type="number" name="end_hour" min="0" max="23" value="0" required></label>
-            <label>冷却秒数 <input type="number" name="cooldown" min="0" max="3600" value="30" required></label>
-            <label>每日配额 <input type="number" name="daily_limit" min="1" max="20" value="5" required></label>
-            <label>离线演示秒数 <input type="number" name="demo_seconds" min="0" max="20" value="5" required></label>
-          </div>
-          <label>自动工坊的工作说明 <textarea name="prompt" maxlength="2000" rows="2" required>整理当前事件或工作目标，给出一份简短的核对报告。</textarea></label>
-          <button class="primary" type="submit">保存工坊设置</button>
-        </form>
-        <section class="focus-card" aria-label="手动触发工坊">
-          <label>本次工作说明 <textarea id="workshop-objective" maxlength="2000" rows="2" placeholder="留空沿用工坊设置"></textarea></label>
-          <button class="primary" type="button" id="workshop-start">启动工坊</button>
-          <span id="workshop-unread" class="muted" aria-live="polite"></span>
-        </section>
-        <div id="workshop-runs" class="records"></div>
-        <div id="workshop-report" class="records"></div>
-        <section id="workshop-social" class="focus-card" aria-label="事件和发布">
-          <h2>事件与通知</h2>
-          <div class="focus-row">
-            <button type="button" class="link" id="workshop-fixture-github">重放 GitHub 事件</button>
-            <button type="button" class="link" id="workshop-fixture-qzone">重放 QQ 空间动态</button>
-            <span id="workshop-fixture-result" role="status"></span>
-          </div>
-          <div class="focus-row">
-            <label>已授权 GitHub 仓库 <select id="workshop-repository"></select></label>
-            <button type="button" class="primary" id="workshop-watch">开始监控</button>
-          </div>
-          <p class="muted" id="workshop-watch-info"></p>
-          <div id="workshop-watch-list"></div>
-          <div id="workshop-event-list" class="records"></div>
-          <h2>QQ 空间模拟发布</h2>
-          <form id="workshop-draft">
-            <label>动态正文 <textarea id="workshop-draft-body" rows="3" maxlength="1000" required></textarea></label>
-            <label class="upload-field"><input type="checkbox" id="workshop-draft-fail"> 模拟第一次发布失败</label>
-            <button type="submit" class="primary">保存发布预览</button>
-          </form>
-          <div id="workshop-publications" class="records"></div>
-        </section>
-      </section>
-
-      <section id="debug-view" class="tool-view debug-view" hidden aria-label="调试面板">
-        <p class="muted">只读调试面板：查看会话阶段、工具轨迹、模型用量、后台任务和记忆召回。展示与导出的内容都会先脱敏。</p>
-        <div class="debug-toolbar">
-          <label>会话 <select id="debug-thread"></select></label>
-          <button type="button" class="primary" id="debug-refresh">刷新</button>
-          <button type="button" class="link" id="debug-export">导出脱敏轨迹</button>
-          <span id="debug-retention" class="muted"></span>
-        </div>
-        <p id="debug-digest" class="muted"></p>
-        <div id="debug-summary" class="debug-cards"></div>
-        <h2>轮次轨迹</h2>
-        <div id="debug-turns" class="debug-turns"></div>
-        <h2>消息</h2>
-        <div id="debug-messages" class="records"></div>
-        <h2>后台任务</h2>
-        <div id="debug-tasks" class="records"></div>
-        <h2>长期记忆</h2>
-        <div id="debug-memory" class="records"></div>
-        <h2>反馈标注</h2>
-        <form id="debug-feedback-form" class="inline-form">
-          <label for="debug-feedback-note">先导出脱敏轨迹，再为这份样本添加标注</label>
-          <input id="debug-feedback-digest" maxlength="64" readonly aria-label="导出摘要" placeholder="导出后自动填入">
-          <textarea id="debug-feedback-note" rows="2" maxlength="1000" placeholder="例如：这条轨迹里的工具顺序符合预期" required></textarea>
-          <div><button class="primary" type="submit">保存反馈</button></div>
-        </form>
-        <div id="debug-feedback" class="records"></div>
-      </section>
-
-      <section id="settings-view" class="tool-view" hidden aria-label="设置">
-        <div class="settings-list" id="settings-list"></div>
-        <p class="muted">模型与存储配置由本地启动参数和环境变量决定。</p>
-      </section>
-    </main>
-
-    <aside class="context" id="context" aria-label="会话状态">
-      <h2>会话状态</h2>
-      <div class="energy">
-        <div id="energy-label">精力 · 暂无对话</div>
-        <progress id="energy" value="0" max="100" aria-label="当前会话精力"></progress>
+  <div class="app">
+    <header class="top">
+      <div class="brand">
+        <b>KAMTEN</b>
+        <span>FM 87.6 · 本机</span>
+        <button class="icon-button mobile-toggle" id="toggle-nav" aria-label="切换会话日志" aria-controls="sidebar" aria-expanded="false">☰</button>
       </div>
-      <div class="connect" id="model-state"><span class="dot"></span><span>正在读取状态</span></div>
-      <div class="context-rule"></div>
-      <div class="context-heading"><h2>本轮记忆</h2><button type="button" id="open-memory" class="link">查看笔记</button></div>
-      <div id="references" class="references"><p class="muted">发送消息后，这里会显示本轮参考的记忆。</p></div>
-    </aside>
+
+      <nav class="tuner" aria-label="功能">
+        <div class="ticks" aria-hidden="true"></div>
+        <div class="needle" id="needle" aria-hidden="true"></div>
+        <div class="freqs">
+          <button type="button" data-view="chat" aria-current="page">对话</button>
+          <button type="button" data-view="memory">记忆</button>
+          <button type="button" data-view="create">创作</button>
+          <button type="button" data-view="tasks">任务</button>
+          <button type="button" data-view="focus">聚焦</button>
+          <button type="button" data-view="workshop">工坊</button>
+          <button type="button" data-view="debug">调试</button>
+          <button type="button" data-view="settings">设置</button>
+        </div>
+      </nav>
+
+      <div class="onair">
+        <button id="task-notice" type="button" class="notice-link" hidden>查看任务结果</button>
+        <span class="rec"><i class="dot" aria-hidden="true"></i>ON AIR</span>
+        <span class="local-state"><span class="dot" aria-hidden="true"></span>本地会话</span>
+        <button id="toggle-context" class="context-toggle" aria-controls="context" aria-expanded="false">信号</button>
+      </div>
+    </header>
+
+    <div class="notice" id="notice" role="status" hidden></div>
+
+    <div class="body">
+      <aside class="log" id="sidebar" aria-label="会话日志">
+        <div class="log-head"><span>会话日志</span><span class="log-count">REC</span></div>
+        <div id="threads" class="threads" role="list"></div>
+        <button class="new-thread" id="new-thread"><span aria-hidden="true">＋</span> 新开一档</button>
+        <div class="log-foot"><span class="dot" aria-hidden="true"></span><span id="sidebar-state">本地工作台</span></div>
+      </aside>
+
+      <main class="stations">
+        <h1 id="title" class="sr-only">新对话</h1>
+
+        <section id="chat-view" class="station" aria-label="对话">
+          <div class="timeline" id="timeline" role="log" aria-label="聊天记录" aria-live="polite">
+            <div class="welcome" id="welcome">
+              <div class="monogram" aria-hidden="true">K</div>
+              <h2 id="greeting">你好，我是 Kamten。</h2>
+              <p>今天想聊点什么？你也可以发张图给我。</p>
+            </div>
+            <div id="messages"></div>
+          </div>
+        </section>
+
+        <section id="memory-view" class="station tool-view" hidden aria-label="记忆">
+          <form id="memory-search" class="inline-form">
+            <label for="memory-query">搜索当前会话的记忆</label>
+            <div><input id="memory-query" type="search" maxlength="500" placeholder="输入关键词"><button class="primary">搜索</button></div>
+          </form>
+          <form id="note-form" class="inline-form">
+            <label for="note-input">添加会话笔记</label>
+            <div><input id="note-input" maxlength="600" placeholder="想让他记住什么？" required><button class="primary">保存</button></div>
+          </form>
+          <div id="memory-list" class="records"></div>
+        </section>
+
+        <section id="create-view" class="station tool-view" hidden aria-label="创作">
+          <form id="create-form" class="inline-form">
+            <label for="create-input">你想画什么？</label>
+            <textarea id="create-input" rows="4" maxlength="2000" placeholder="例如：一张暖色系的旅行海报" required></textarea>
+            <label class="upload-field">参考图（可选）<input id="reference-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+            <div><button class="primary" id="create-button">生成图片</button><span id="create-mode" class="muted"></span></div>
+          </form>
+          <div id="create-output" class="creation"></div>
+        </section>
+
+        <section id="tasks-view" class="station tool-view" hidden aria-label="后台任务">
+          <form id="task-form" class="inline-form">
+            <label for="task-input">交给后台处理</label>
+            <textarea id="task-input" rows="3" maxlength="4000" placeholder="例如：整理三条系统设计复习要点" required></textarea>
+            <label class="upload-field"><input id="task-demo" type="checkbox" checked> 使用 8 秒联调任务</label>
+            <div><button id="task-submit" class="primary">提交任务</button></div>
+          </form>
+          <div id="task-list" class="records" aria-live="polite"></div>
+          <div id="task-detail" class="records"></div>
+        </section>
+
+        <section id="focus-view" class="station tool-view" hidden aria-label="聚焦工作台">
+          <div class="focus-row">
+            <label>模式 <select id="focus-mode">
+              <option value="creative">创作项目</option>
+              <option value="browser">浏览器演示</option>
+              <option value="android">Android 演示</option>
+              <option value="camera">相机与视频帧</option>
+            </select></label>
+            <button class="primary" type="button" id="focus-enter">进入</button>
+            <button class="link" type="button" id="focus-exit" disabled>退出</button>
+          </div>
+          <p id="focus-status" role="status"></p>
+          <p id="focus-tool-list" class="muted"></p>
+          <p id="focus-summary" class="muted"></p>
+          <div id="focus-creative" class="focus-card" hidden>
+            <label>已有项目 <select id="focus-projects"></select></label>
+            <label>项目名称 <input id="focus-title" maxlength="120"></label>
+            <label>提示词 <textarea id="focus-prompt" rows="4" maxlength="2000"></textarea></label>
+            <div class="focus-row">
+              <button class="primary" type="button" id="focus-project-create">新建项目</button>
+              <button class="link" type="button" id="focus-extract">带入最近消息</button>
+            </div>
+            <label>角色名称 <input id="focus-role-name" maxlength="120"></label>
+            <label>角色图片 <input type="file" id="focus-role-file" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+            <div class="focus-row">
+              <button class="link" type="button" id="focus-role-add">添加角色素材</button>
+              <label>生成时使用 <select id="focus-role"></select></label>
+            </div>
+            <button class="primary" type="button" id="focus-render">生成并保存</button>
+            <img id="focus-creative-image" alt="项目图像" hidden>
+          </div>
+          <div id="focus-demo" class="focus-card" hidden>
+            <button class="link" type="button" id="focus-android-connect" hidden>连接本机模拟器</button>
+            <p id="focus-demo-source" class="muted"></p>
+            <div class="demo-board" aria-label="自建测试控件">
+              <strong id="focus-demo-state"></strong>
+              <div id="focus-demo-controls" class="focus-row"></div>
+            </div>
+            <div class="focus-row">
+              <button class="link" type="button" id="focus-capture">查看快照</button>
+              <button class="link" type="button" id="focus-macro-save">保存宏</button>
+              <button class="link" type="button" id="focus-macro-play">回放宏</button>
+            </div>
+            <img id="focus-screenshot" alt="演示控件快照" hidden>
+            <p id="focus-demo-feedback" class="muted" role="status"></p>
+            <details><summary>宏的操作记录</summary><pre id="focus-demo-steps"></pre></details>
+          </div>
+          <div id="focus-camera" class="focus-card" hidden>
+            <div class="focus-row">
+              <button class="primary" type="button" id="focus-camera-open">授权并开启相机</button>
+              <button class="link" type="button" id="focus-frame-capture" disabled>采集三帧</button>
+              <button class="link" type="button" id="focus-camera-stop">停止并撤销</button>
+            </div>
+            <video id="focus-video-preview" muted playsinline hidden></video>
+            <label>测试图片（两到三张）
+              <input type="file" id="focus-frame-images" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+            </label>
+            <button class="link" type="button" id="focus-frame-upload">分析测试图片</button>
+            <label>本地测试视频 <input type="file" id="focus-frame-video" accept="video/*"></label>
+            <button class="link" type="button" id="focus-video-upload">从视频分析三帧</button>
+            <p class="muted" id="focus-frame-result" role="status"></p>
+          </div>
+        </section>
+
+        <section id="workshop-view" class="station tool-view" hidden aria-label="工坊">
+          <p id="workshop-unavailable" class="muted" hidden>用本地 PostgreSQL 配置启动后可使用工坊。</p>
+          <form id="workshop-options" class="focus-card focus-options">
+            <div class="focus-row">
+              <label><input type="checkbox" name="enabled"> 启用工坊</label>
+              <label><input type="checkbox" name="paused"> 暂停</label>
+              <label><input type="checkbox" name="scheduled"> 每日时段触发</label>
+              <label><input type="checkbox" name="events"> 事件触发</label>
+            </div>
+            <label>收到前台消息时 <select name="policy">
+              <option value="continue">继续工作</option>
+              <option value="pause">暂停，回复后恢复</option>
+              <option value="buffer">继续，并合并发言记录</option>
+            </select></label>
+            <div class="focus-row">
+              <label>UTC 起始小时 <input type="number" name="start_hour" min="0" max="23" value="0" required></label>
+              <label>UTC 结束小时 <input type="number" name="end_hour" min="0" max="23" value="0" required></label>
+              <label>冷却秒数 <input type="number" name="cooldown" min="0" max="3600" value="30" required></label>
+              <label>每日配额 <input type="number" name="daily_limit" min="1" max="20" value="5" required></label>
+              <label>离线演示秒数 <input type="number" name="demo_seconds" min="0" max="20" value="5" required></label>
+            </div>
+            <label>自动工坊的工作说明 <textarea name="prompt" maxlength="2000" rows="2" required>整理当前事件或工作目标，给出一份简短的核对报告。</textarea></label>
+            <button class="primary" type="submit">保存工坊设置</button>
+          </form>
+          <section class="focus-card" aria-label="手动触发工坊">
+            <label>本次工作说明 <textarea id="workshop-objective" maxlength="2000" rows="2" placeholder="留空沿用工坊设置"></textarea></label>
+            <button class="primary" type="button" id="workshop-start">启动工坊</button>
+            <span id="workshop-unread" class="muted" aria-live="polite"></span>
+          </section>
+          <div id="workshop-runs" class="records"></div>
+          <div id="workshop-report" class="records"></div>
+          <section id="workshop-social" class="focus-card" aria-label="事件和发布">
+            <h2>事件与通知</h2>
+            <div class="focus-row">
+              <button type="button" class="link" id="workshop-fixture-github">重放 GitHub 事件</button>
+              <button type="button" class="link" id="workshop-fixture-qzone">重放 QQ 空间动态</button>
+              <span id="workshop-fixture-result" role="status"></span>
+            </div>
+            <div class="focus-row">
+              <label>已授权 GitHub 仓库 <select id="workshop-repository"></select></label>
+              <button type="button" class="primary" id="workshop-watch">开始监控</button>
+            </div>
+            <p class="muted" id="workshop-watch-info"></p>
+            <div id="workshop-watch-list"></div>
+            <div id="workshop-event-list" class="records"></div>
+            <h2>QQ 空间模拟发布</h2>
+            <form id="workshop-draft">
+              <label>动态正文 <textarea id="workshop-draft-body" rows="3" maxlength="1000" required></textarea></label>
+              <label class="upload-field"><input type="checkbox" id="workshop-draft-fail"> 模拟第一次发布失败</label>
+              <button type="submit" class="primary">保存发布预览</button>
+            </form>
+            <div id="workshop-publications" class="records"></div>
+          </section>
+        </section>
+
+        <section id="debug-view" class="station tool-view debug-view" hidden aria-label="调试面板">
+          <p class="muted">只读调试面板：查看会话阶段、工具轨迹、模型用量、后台任务和记忆召回。展示与导出的内容都会先脱敏。</p>
+          <div class="debug-toolbar">
+            <label>会话 <select id="debug-thread"></select></label>
+            <button type="button" class="primary" id="debug-refresh">刷新</button>
+            <button type="button" class="link" id="debug-export">导出脱敏轨迹</button>
+            <span id="debug-retention" class="muted"></span>
+          </div>
+          <p id="debug-digest" class="muted"></p>
+          <div id="debug-summary" class="debug-cards"></div>
+          <h2>轮次轨迹</h2>
+          <div id="debug-turns" class="debug-turns"></div>
+          <h2>消息</h2>
+          <div id="debug-messages" class="records"></div>
+          <h2>后台任务</h2>
+          <div id="debug-tasks" class="records"></div>
+          <h2>长期记忆</h2>
+          <div id="debug-memory" class="records"></div>
+          <h2>反馈标注</h2>
+          <form id="debug-feedback-form" class="inline-form">
+            <label for="debug-feedback-note">先导出脱敏轨迹，再为这份样本添加标注</label>
+            <input id="debug-feedback-digest" maxlength="64" readonly aria-label="导出摘要" placeholder="导出后自动填入">
+            <textarea id="debug-feedback-note" rows="2" maxlength="1000" placeholder="例如：这条轨迹里的工具顺序符合预期" required></textarea>
+            <div><button class="primary" type="submit">保存反馈</button></div>
+          </form>
+          <div id="debug-feedback" class="records"></div>
+        </section>
+
+        <section id="settings-view" class="station tool-view" hidden aria-label="设置">
+          <div class="settings-list" id="settings-list"></div>
+          <p class="muted">模型与存储配置由本地启动参数和环境变量决定。</p>
+        </section>
+      </main>
+
+      <aside class="signal" id="context" aria-label="信号与精力">
+        <div class="signal-head"><span>信号 / 精力</span><span>CH 01</span></div>
+        <div class="meter" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+        <div class="scale" aria-hidden="true"><span>-20</span><span>-10</span><span>0 dB</span></div>
+        <div class="energy">
+          <div id="energy-label">精力 · 暂无对话</div>
+          <progress id="energy" value="0" max="100" aria-label="当前会话精力"></progress>
+        </div>
+        <div class="connect" id="model-state"><span class="dot"></span><span>正在读取状态</span></div>
+        <div class="signal-rule"></div>
+        <div class="signal-head"><span>本轮记忆</span><button type="button" id="open-memory" class="link">查看笔记</button></div>
+        <div id="references" class="references"><p class="muted">发送消息后，这里会显示本轮参考的记忆。</p></div>
+      </aside>
+    </div>
+
+    <form class="deck" id="chat-form">
+      <div class="deck-meter" aria-hidden="true">
+        <i style="--h:.42"></i><i style="--h:.72"></i><i style="--h:.9"></i><i style="--h:.5"></i>
+        <i style="--h:.8"></i><i style="--h:.62"></i><i style="--h:.35"></i><i style="--h:.95"></i>
+        <i style="--h:.55"></i><i style="--h:.7"></i><i style="--h:.3"></i><i style="--h:.85"></i>
+        <i style="--h:.45"></i><i style="--h:.66"></i><i style="--h:.38"></i><i style="--h:.58"></i>
+      </div>
+      <div class="deck-main">
+        <div id="attachments" class="attachments" aria-label="待发送图片"></div>
+        <div class="deck-row">
+          <label for="image-input" class="icon-button attachment-button" title="添加图片" aria-label="添加图片"><span class="clip" aria-hidden="true"></span></label>
+          <input class="file-input" id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+          <textarea id="chat-input" rows="1" maxlength="8000" aria-label="消息" placeholder="与他说点什么…"></textarea>
+          <button id="send" type="submit" class="send" aria-label="发送" title="发送">↑</button>
+        </div>
+      </div>
+      <div class="deck-side">
+        <span class="deck-hint">ENTER 发送 · SHIFT+ENTER 换行</span>
+      </div>
+    </form>
   </div>
 </body>
 </html>

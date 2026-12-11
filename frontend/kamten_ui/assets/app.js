@@ -7,6 +7,8 @@ import { bindDebug } from "./debug.js";
 
 const $ = (id) => document.getElementById(id);
 const labels = { chat: "新对话", memory: "记忆", create: "创作", tasks: "任务", focus: "聚焦", workshop: "工坊", debug: "调试", settings: "设置" };
+// 调谐带上的台位顺序，用于把指针滑到当前页。
+const stations = ["chat", "memory", "create", "tasks", "focus", "workshop", "debug", "settings"];
 const state = { active: null, view: "chat", threads: [], config: null, files: [], busy: false,
     opening: null, retry: null, refs: new Map(), version: 0 };
 
@@ -129,6 +131,10 @@ function show(view) {
         if (nav.dataset.view === view) nav.setAttribute("aria-current", "page");
         else nav.removeAttribute("aria-current");
     });
+    // 指针滑到当前台位，位置取每格的中心。
+    const needle = $("needle");
+    const index = stations.indexOf(view);
+    if (needle && index >= 0) needle.style.left = ((index + 0.5) / stations.length * 100) + "%";
     drawer("sidebar", "toggle-nav", false);
     title();
 }
@@ -513,6 +519,9 @@ async function start() {
     await syncThreads();
     const saved = state.threads.find((thread) => thread.id === localStorage.getItem("kamten-thread"));
     if (saved) await openThread(saved);
+    // 允许用 #记忆 这样的地址直达台位，方便收藏和刷新后回到原处。
+    const initial = location.hash.replace("#", "");
+    if (initial && labels[initial]) await navigate(initial);
 }
 const focusUI = bindFocus({ api, base, obtainThread, getThread: () => state.active, show, safely, textNode });
 const workshopUI = bindWorkshop({ api, base, obtainThread, getThread: () => state.active, show, safely, textNode, available: () => Boolean(state.config?.workshop) });
