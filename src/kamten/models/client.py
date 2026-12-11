@@ -4,12 +4,14 @@ import asyncio
 import ipaddress
 import json
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import asdict, dataclass
 from time import monotonic
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+import httpx
 
 from kamten.application.conversation import Message
 from kamten.media.images import Picture
@@ -98,6 +100,22 @@ class ModelResult:
     usage: Usage = Usage()
 
 
+@dataclass(frozen=True, slots=True)
+class TextDelta:
+    """表示流式回复中已经到达的一小段文本。"""
+
+    # 本次新增的文本，调用方按到达顺序拼接。
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class StreamFinished:
+    """表示流式回复结束，携带完整消息和用量。"""
+
+    # 与整段回复等价的结果，供会话层落库和记录用量。
+    result: ModelResult
+
+
 class ModelError(Exception):
     """统一表示模型配置完成后发生的请求或响应错误。"""
 
@@ -141,6 +159,41 @@ def complete_request(url: str, key: str, body: bytes, timeout: float) -> bytes:
     if len(data) > MAX_RESPONSE_BYTES:
         raise ModelError("invalid_response")
     return data
+
+
+async def open_stream(
+    url: str, key: str, body: bytes, timeout: float
+) -> AsyncIterator[str]:
+    """读取流式响应中的原始行，非 2xx 与网络异常都转换为 ModelError。
+
+    只产出文本行，不解析业务内容，方便在不联网的情况下用替身验证解析逻辑。
+    少数兼容服务会忽略 stream 参数直接返回整段 JSON，这里包装成一行事件，
+    让上层用同一套解析处理，避免为此多发一次请求。
+    """
+    headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    limits = httpx.Timeout(timeout, connect=min(timeout, 10.0))
+    try:
+        async with (
+            httpx.AsyncClient(timeout=limits, follow_redirects=False) as client,
+            client.stream("POST", url, content=body, headers=headers) as response,
+        ):
+            if response.status_code >= 400:
+                raise ModelError("http", response.status_code)
+            if "text/event-stream" not in response.headers.get("content-type", ""):
+                raw = (await response.aread()).decode("utf-8", "replace")
+                # 压缩空白只影响 JSON 结构之外的部分，转义过的换行仍是合法内容。
+                compact = " ".join(raw.split())
+                if compact:
+                    yield f"data: {compact}"
+                return
+            async for line in response.aiter_lines():
+                yield line
+    except httpx.TimeoutException:
+        raise ModelError("timeout") from None
+    except httpx.HTTPError:
+        raise ModelError("network") from None
 
 
 def chat_endpoint(base_url: str) -> str:
@@ -209,6 +262,50 @@ def read_result(data: bytes) -> ModelResult:
         raise ModelError("invalid_response") from None
 
 
+def stream_payload(data: str) -> dict:
+    """解析一条 data: 行里的 JSON，结构不是对象时按无效响应处理。"""
+    try:
+        payload = json.loads(data)
+    except (ValueError, RecursionError):
+        raise ModelError("invalid_response") from None
+    if not isinstance(payload, dict):
+        raise ModelError("invalid_response")
+    return payload
+
+
+def read_usage(payload: dict) -> Usage | None:
+    """读取一个流式片段里的用量，没有该字段时返回空。"""
+    usage = payload.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    tokens = (usage.get("prompt_tokens"), usage.get("completion_tokens"))
+    return Usage(
+        *(value if type(value) is int and value >= 0 else None for value in tokens)
+    )
+
+
+def merge_tool_call(parts: dict[int, dict[str, str]], item: dict) -> None:
+    """把同一 index 的工具调用片段合并成一项，参数按到达顺序拼接。"""
+    if not isinstance(item, dict):
+        raise ModelError("invalid_response")
+    index = item.get("index", 0)
+    if type(index) is not int or index < 0:
+        raise ModelError("invalid_response")
+    entry = parts.setdefault(index, {"id": "", "name": "", "arguments": ""})
+    call_id = item.get("id")
+    if isinstance(call_id, str) and call_id:
+        entry["id"] = call_id
+    function = item.get("function") or {}
+    if not isinstance(function, dict):
+        raise ModelError("invalid_response")
+    name = function.get("name")
+    if isinstance(name, str) and name:
+        entry["name"] = name
+    arguments = function.get("arguments")
+    if isinstance(arguments, str):
+        entry["arguments"] += arguments
+
+
 def conversation_messages(messages: tuple[Message, ...]) -> tuple[ModelMessage, ...]:
     """给会话历史添加角色设定，再转换为模型输入消息。"""
     return (
@@ -232,6 +329,9 @@ class CompatibleModel:
         timeout: float = 15.0,
         native_vision: bool = False,
         transport: Callable[[str, str, bytes, float], bytes] = complete_request,
+        stream_transport: Callable[
+            [str, str, bytes, float], AsyncIterator[str]
+        ] = open_stream,
     ) -> None:
         """保存模型名称、服务地址和鉴权配置，允许注入替代传输函数用于测试。"""
         self.name = model
@@ -240,6 +340,7 @@ class CompatibleModel:
         self._timeout = timeout
         self._native_vision = native_vision
         self._transport = transport
+        self._stream_transport = stream_transport
 
     async def complete(
         self, messages: tuple[ModelMessage, ...], tools: tuple[dict, ...] = ()
@@ -287,6 +388,108 @@ class CompatibleModel:
             asdict(result.usage),
         )
         return result
+
+    async def stream(
+        self, messages: tuple[ModelMessage, ...], tools: tuple[dict, ...] = ()
+    ) -> AsyncIterator[TextDelta | StreamFinished]:
+        """以流式方式提交请求，逐段返回文本，最后返回完整结果。
+
+        兼容接口把工具调用拆成多个片段，这里按 index 合并；收到 [DONE] 或流结束后
+        再产出完整消息，调用方据此决定是否继续下一轮。没有正文也没有工具调用时
+        按无效响应处理。
+        """
+        body = {
+            "model": self.name,
+            "messages": [
+                message.to_wire(native_vision=self._native_vision)
+                for message in messages
+            ],
+            "stream": True,
+        }
+        if tools:
+            body["tools"] = list(tools)
+        started = monotonic()
+        parts: list[str] = []
+        calls: dict[int, dict[str, str]] = {}
+        usage = Usage()
+        try:
+            async for line in self._stream_transport(
+                self._url, self._key, json.dumps(body).encode(), self._timeout
+            ):
+                if not line or line.startswith(":"):
+                    continue
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if not data:
+                    continue
+                if data == "[DONE]":
+                    break
+                payload = stream_payload(data)
+                found = read_usage(payload)
+                if found is not None:
+                    usage = found
+                choices = payload.get("choices")
+                if choices is None:
+                    continue
+                if not isinstance(choices, list):
+                    raise ModelError("invalid_response")
+                for choice in choices:
+                    if not isinstance(choice, dict):
+                        raise ModelError("invalid_response")
+                    delta = choice.get("delta")
+                    if delta is None:
+                        # 非流式响应被包装成一行事件时，整段消息一次到达。
+                        message = choice.get("message") or {}
+                        if not isinstance(message, dict):
+                            raise ModelError("invalid_response")
+                        body_text = message.get("content")
+                        if isinstance(body_text, str) and body_text:
+                            parts.append(body_text)
+                            yield TextDelta(body_text)
+                        for position, item in enumerate(
+                            message.get("tool_calls") or []
+                        ):
+                            if not isinstance(item, dict):
+                                raise ModelError("invalid_response")
+                            merge_tool_call(
+                                calls, {**item, "index": item.get("index", position)}
+                            )
+                        continue
+                    if not isinstance(delta, dict):
+                        raise ModelError("invalid_response")
+                    chunk = delta.get("content")
+                    if isinstance(chunk, str) and chunk:
+                        parts.append(chunk)
+                        yield TextDelta(chunk)
+                    for item in delta.get("tool_calls") or []:
+                        merge_tool_call(calls, item)
+            content = "".join(parts)
+            built = tuple(
+                ToolCall(entry["id"], entry["name"], entry["arguments"])
+                for _, entry in sorted(calls.items())
+            )
+            if not built and not content.strip():
+                raise ModelError("invalid_response")
+            if any(not call.id or not call.name for call in built):
+                raise ModelError("invalid_response")
+        except ModelError as exc:
+            LOGGER.info(
+                "model=%s stream=1 ms=%d error=%s status=%s",
+                self.name,
+                (monotonic() - started) * 1000,
+                exc.kind,
+                exc.status,
+            )
+            raise
+        LOGGER.info(
+            "model=%s stream=1 ms=%d usage=%s",
+            self.name,
+            (monotonic() - started) * 1000,
+            asdict(usage),
+        )
+        message = ModelMessage("assistant", content or None, built)
+        yield StreamFinished(ModelResult(message, usage))
 
     async def respond(self, messages: tuple[Message, ...]) -> str:
         """使用会话历史请求纯文本回复，并校验文本是否存在。"""

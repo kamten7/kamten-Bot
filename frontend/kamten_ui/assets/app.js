@@ -101,6 +101,100 @@ function row(role, value, waiting = false) {
     return item;
 }
 
+function markReference(element, references) {
+    // 回复落地后补一个入口，打开右侧的参考记忆抽屉。
+    if (!references?.length || !element || element.querySelector(".reference-button")) return;
+    const button = textNode("button", "参考记忆", "reference-button");
+    button.type = "button";
+    button.addEventListener("click", () => {
+        drawer("context", "toggle-context", true);
+        $("references").setAttribute("tabindex", "-1");
+        $("references").focus({ preventScroll: true });
+    });
+    element.querySelector(".message-body").append(button);
+}
+
+class Typewriter {
+    // 把网络分片平滑成打字机效果：待显示字符逐帧追加，避免一次跳出整段。
+    constructor(node) {
+        this.node = node;
+        this.pending = "";
+        this.frame = 0;
+    }
+
+    push(text) {
+        if (!text) return;
+        this.pending += text;
+        if (!this.frame) this.frame = requestAnimationFrame(() => this.tick());
+    }
+
+    tick() {
+        this.frame = 0;
+        if (!this.pending) return;
+        // 每帧最多追加两个字符，中文约一百二十字每秒，长回复也不会等太久。
+        const step = Math.min(2, this.pending.length);
+        this.node.textContent += this.pending.slice(0, step);
+        this.pending = this.pending.slice(step);
+        if (this.pending) this.frame = requestAnimationFrame(() => this.tick());
+    }
+
+    finish(text) {
+        // 用最终文本收尾，网络分片和动画进度不一致时以服务端结果为准。
+        if (this.frame) cancelAnimationFrame(this.frame);
+        this.frame = 0;
+        this.pending = "";
+        if (text !== undefined) this.node.textContent = text;
+    }
+}
+
+async function streamReply(path, form, onDelta, signal) {
+    // fetch 读事件流：EventSource 只支持 GET，而这里要带表单和图片。
+    const response = await fetch(path, {
+        method: "POST", body: form, signal,
+        headers: { "X-Kamten-Request": "1", Accept: "text/event-stream" },
+    });
+    if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "暂时无法完成操作");
+    }
+    // 服务端没有启用流式时仍返回一次性 JSON，直接沿用原来的处理方式。
+    const type = response.headers.get("content-type") || "";
+    if (!type.includes("text/event-stream")) return response.json();
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let name = "message";
+    let data = [];
+    let result = null;
+    const dispatch = () => {
+        // 一帧以空行结束，data 可能分多行，这里按行拼接后再解析。
+        if (!data.length) { name = "message"; return; }
+        const payload = JSON.parse(data.join("\n"));
+        data = [];
+        const current = name;
+        name = "message";
+        if (current === "delta") onDelta(payload.text);
+        else if (current === "done") result = payload;
+        else if (current === "error") throw new Error(payload.error || "回复没有完成");
+    };
+    for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let index;
+        while ((index = buffer.indexOf("\n")) >= 0) {
+            const line = buffer.slice(0, index).replace(/\r$/, "");
+            buffer = buffer.slice(index + 1);
+            if (!line) { dispatch(); continue; }
+            if (line.startsWith(":")) continue;
+            if (line.startsWith("event:")) name = line.slice(6).trim();
+            else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
+        }
+    }
+    if (!result) throw new Error("回复没有完成，请重试");
+    return result;
+}
+
 function drawMessages(messages) {
     $("welcome").hidden = messages.length > 0;
     const rows = messages.map((message) => {
@@ -109,16 +203,7 @@ function drawMessages(messages) {
         return item;
     });
     const references = state.refs.get(state.active?.id) || [];
-    if (references.length && rows.length && messages.at(-1).role === "assistant") {
-        const button = textNode("button", "参考记忆", "reference-button");
-        button.type = "button";
-        button.addEventListener("click", () => {
-            drawer("context", "toggle-context", true);
-            $("references").setAttribute("tabindex", "-1");
-            $("references").focus({ preventScroll: true });
-        });
-        rows.at(-1).querySelector(".message-body").append(button);
-    }
+    if (rows.length && messages.at(-1).role === "assistant") markReference(rows.at(-1), references);
     $("messages").replaceChildren(...rows);
     $("timeline").scrollTop = $("timeline").scrollHeight;
 }
@@ -212,6 +297,7 @@ async function sendMessage(event) {
     notice();
     let preview;
     let waiting;
+    let typing = null;
     try {
         const thread = await obtainThread();
         const form = new FormData();
@@ -224,13 +310,21 @@ async function sendMessage(event) {
         submitted.forEach((file) => form.append("images", file));
         $("welcome").hidden = true;
         preview = row("user", text || submitted.map((file) => file.name).join("、"));
-        waiting = row("assistant", "正在回复…", true);
+        waiting = row("assistant", "", true);
+        const bubble = waiting.querySelector(".bubble");
+        bubble.classList.add("streaming");
+        typing = new Typewriter(bubble);
+        const scroll = () => { $("timeline").scrollTop = $("timeline").scrollHeight; };
         $("messages").append(preview, waiting);
-        $("timeline").scrollTop = $("timeline").scrollHeight;
+        scroll();
         // 回复最多等两分钟；超时就恢复输入框，避免一直卡在「正在回复」。
-        const result = await api(base(thread) + "/messages", {
-            method: "POST", body: form, signal: AbortSignal.timeout(120000),
-        });
+        const result = await streamReply(base(thread) + "/messages/stream", form,
+            (chunk) => {
+                waiting.classList.remove("waiting");
+                typing.push(chunk);
+                scroll();
+            },
+            AbortSignal.timeout(120000));
         state.retry = null;
         state.refs.set(thread.id, result.references);
         if (state.active?.id === thread.id) {
@@ -238,25 +332,26 @@ async function sendMessage(event) {
             title();
             drawReferences();
             drawEnergy(result.energy);
-            waiting.remove();
             const currentRows = Array.from($("messages").children);
             const alreadyLoaded = currentRows.some((item) => item.dataset.messageId === result.reply.id);
             // 等待期间切换过会话时，重新加载的记录可能已包含这一轮。
-            if (alreadyLoaded) preview.remove();
-            if (!alreadyLoaded && !preview.isConnected) $("messages").append(preview);
-            const answer = alreadyLoaded
-                ? currentRows.find((item) => item.dataset.messageId === result.reply.id)
-                : row("assistant", result.reply.text);
-            answer.dataset.messageId = result.reply.id;
-            if (result.references.length && !answer.querySelector(".reference-button")) {
-                const button = textNode("button", "参考记忆", "reference-button");
-                button.type = "button";
-                button.addEventListener("click", () => drawer("context", "toggle-context", true));
-                answer.querySelector(".message-body").append(button);
+            if (alreadyLoaded) {
+                waiting.remove();
+                preview.remove();
+                markReference(currentRows.find((item) => item.dataset.messageId === result.reply.id), result.references);
+            } else {
+                // 直接复用正在打字的这一行，避免先整段消失再重新出现。
+                waiting.classList.remove("waiting");
+                bubble.classList.remove("streaming");
+                typing.finish(result.reply.text);
+                waiting.dataset.messageId = result.reply.id;
+                markReference(waiting, result.references);
+                if (!preview.isConnected) $("messages").append(preview);
             }
-            if (!alreadyLoaded) $("messages").append(answer);
-            $("timeline").scrollTop = $("timeline").scrollHeight;
+            scroll();
         } else {
+            // 已经切到别的会话，丢弃这一行并停止打字动画。
+            typing.finish(result.reply.text);
             waiting.remove();
         }
         state.files = state.files.filter((file) => !submitted.includes(file));
@@ -264,6 +359,7 @@ async function sendMessage(event) {
         resizeInput();
         await syncThreads();
     } catch (error) {
+        typing?.finish("");
         preview?.remove();
         waiting?.remove();
         $("welcome").hidden = Boolean($("messages").childElementCount);

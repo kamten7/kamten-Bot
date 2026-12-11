@@ -241,6 +241,8 @@ h2 { font-weight: 400; }
 .bubble { font: 300 15.5px/1.85 var(--font-body); color: #e6e2d9; white-space: pre-wrap; overflow-wrap: anywhere; }
 .message.user .bubble { color: #b9bec7; }
 .waiting .bubble { color: var(--faint); }
+/* 流式回复时在文末保留一个闪烁光标，收尾时由脚本移除 streaming 类。 */
+.bubble.streaming::after { content: "▍"; margin-left: 2px; color: var(--amber); animation: blink 1s steps(1) infinite; }
 .reference-button { margin-top: 8px; border: 1px solid #4a3a24; background: transparent; color: var(--amber); font-size: 10.5px; padding: 4px 8px; }
 
 /* ---------- 工具台位（基础暗色，后续提交细化） ---------- */
@@ -315,6 +317,7 @@ h2 { font-weight: 400; }
 /* ---------- 动效 ---------- */
 @keyframes air { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 @keyframes bar { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+@keyframes blink { 0%, 50% { opacity: 1; } 50.01%, 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }

@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from contextvars import ContextVar
@@ -196,10 +196,36 @@ class Conversation:
         """按指定角色生成一条带编号和时刻的消息。"""
         return Message(self._make_id(), role, text, self._now())
 
-    async def reply(self, incoming: IncomingMessage) -> Reply:
+    async def _generate(
+        self,
+        messages: tuple[Message, ...],
+        on_delta: Callable[[str], Awaitable[None]] | None,
+    ) -> str:
+        """请求一轮回复，支持流式时把每段正文立即交给调用方。
+
+        模型没有 stream 方法或调用方不需要增量时，退回一次性返回完整文本，各渠道
+        因此可以共用同一套会话逻辑。
+        """
+        stream = getattr(self._model, "stream", None)
+        if on_delta is None or stream is None:
+            return await self._model.respond(messages)
+        parts: list[str] = []
+        async for chunk in stream(messages):
+            parts.append(chunk)
+            await on_delta(chunk)
+        return "".join(parts)
+
+    async def reply(
+        self,
+        incoming: IncomingMessage,
+        *,
+        on_delta: Callable[[str], Awaitable[None]] | None = None,
+    ) -> Reply:
         """生成回复，并在模型成功后把用户消息与助手回复一并写入历史。
 
         incoming 指定会话、渠道和文本。会话为空或模型返回空文本时抛出 ValueError。
+        on_delta 不为空且模型支持流式时，每段正文到达就回调一次，回调抛出的异常会
+        中断本轮；落库内容始终以完整回复为准。
         """
         text = incoming.text.strip()
         if not text:
@@ -260,8 +286,8 @@ class Conversation:
                 )
                 turn = active_task_turn.set((incoming.session_id, user.id))
                 try:
-                    answer = await self._model.respond(
-                        (*context, *history, model_input)
+                    answer = await self._generate(
+                        (*context, *history, model_input), on_delta
                     )
                 finally:
                     active_task_turn.reset(turn)

@@ -57,6 +57,26 @@ from kamten.storage.postgres import (
 LOGGER = logging.getLogger(__name__)
 
 
+async def converse(conversation: Conversation, incoming: IncomingMessage) -> None:
+    """在终端边接收边打印回复，模型不支持流式时退回整段输出。
+
+    打字机效果来自逐段写出，不额外插入延时；管道重定向时输出内容与整段回复一致。
+    """
+    printed = False
+
+    async def emit(chunk: str) -> None:
+        """把一段正文直接写到标准输出，不换行。"""
+        nonlocal printed
+        printed = True
+        print(chunk, end="", flush=True)
+
+    reply = await conversation.reply(incoming, on_delta=emit)
+    if printed:
+        print()
+    else:
+        print(reply.message.text)
+
+
 async def run_chat(
     text: str | None,
     session: str,
@@ -72,14 +92,10 @@ async def run_chat(
         cache = PictureCache()
         pictures = tuple([await cache.load(path) for path in image_paths])
         text = await configured_vision(os.environ).prepare(text or "", pictures)
-        reply = await conversation.reply(
-            IncomingMessage(session, text, images=pictures)
-        )
-        print(reply.message.text)
+        await converse(conversation, IncomingMessage(session, text, images=pictures))
         return
     if text is not None:
-        reply = await conversation.reply(IncomingMessage(session, text))
-        print(reply.message.text)
+        await converse(conversation, IncomingMessage(session, text))
         return
     print("kamten-Bot · 离线对话" if offline else "kamten-Bot · 对话")
     while True:
@@ -88,8 +104,7 @@ async def run_chat(
         except EOFError:
             return
         if text.strip():
-            reply = await conversation.reply(IncomingMessage(session, text))
-            print(reply.message.text)
+            await converse(conversation, IncomingMessage(session, text))
 
 
 async def run_configured(

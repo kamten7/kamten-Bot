@@ -2,10 +2,13 @@
 
 import asyncio
 import hashlib
-from collections.abc import Awaitable, Callable
-from contextlib import nullcontext
+import json
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import nullcontext, suppress
 from typing import TYPE_CHECKING, Annotated
 
+import asyncpg
 from fastapi import (
     APIRouter,
     Depends,
@@ -16,7 +19,7 @@ from fastapi import (
     Query,
     UploadFile,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
 from kamten.application.conversation import (
@@ -27,21 +30,46 @@ from kamten.application.conversation import (
     new_id,
 )
 from kamten.channels.web.history import WebHistory, WebThread
-from kamten.focus.modes import Focus, Mode
+from kamten.focus.modes import Focus, FocusDenied, Mode
 from kamten.focus.studio import Studio
 from kamten.media.images import IMAGE_BUDGET, MAX_BYTES, Picture, decode_picture
 from kamten.media.jobs import ImageJobs
 from kamten.media.vision import Vision
 from kamten.memory.journal import Journal
 from kamten.memory.search import MemorySearch
+from kamten.models.client import ModelError
 from kamten.persona.energy import Persona
 from kamten.tasks.notices import NoticeStore
 from kamten.tasks.store import TaskStore
-from kamten.workshop.foreground import Foreground
+from kamten.workshop.foreground import Foreground, Receipt
+from kamten.workshop.policy import AdmissionDenied
 from kamten.workshop.runner import Runner
 
 if TYPE_CHECKING:
     from kamten.channels.web.debug import DebugView
+
+
+LOGGER = logging.getLogger(__name__)
+
+
+# 首字到达前发送的注释帧间隔，避免反向代理把空闲连接判定为超时。
+HEARTBEAT_SECONDS = 10.0
+# 流式回复在失败时返回给前端的统一提示。
+STREAM_FAILED = "回复没有完成，请重试"
+
+
+def sse_frame(event: str, payload: dict) -> str:
+    """把一条事件编码为服务器发送事件帧。
+
+    JSON 中的换行会被转义，因此一帧只占一行 data，前端按空行切分即可。
+    """
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def request_fingerprint(text: str, pictures: tuple[Picture, ...]) -> str:
+    """把文本和图片摘要合并成稳定指纹，用于识别重复的前台请求。"""
+    evidence = (text, tuple(picture.digest for picture in pictures))
+    return hashlib.sha256(repr(evidence).encode()).hexdigest()
 
 
 def message_payload(message: Message) -> dict:
@@ -136,6 +164,13 @@ class WebPanel:
         router.add_api_route(
             "/threads/{thread_id}/messages",
             self.send,
+            methods=["POST"],
+            dependencies=write,
+        )
+        # 流式接口返回同一份结果，只是先按片段下发正文，最后再给完整结构。
+        router.add_api_route(
+            "/threads/{thread_id}/messages/stream",
+            self.send_stream,
             methods=["POST"],
             dependencies=write,
         )
@@ -335,51 +370,192 @@ class WebPanel:
         request_key: Annotated[str, Form(max_length=120)] = "",
     ) -> dict:
         """验证上传图片，调用共享会话服务，再返回本轮参考资料。"""
-        thread = await self._thread(thread_id)
-        text = text.strip()
-        if not text and not images:
-            raise ValueError
-        pictures = tuple([await photo(upload) for upload in (images or ())])
-        key = request_key.strip() or new_id()
-        evidence = (text, tuple(picture.digest for picture in pictures))
-        fingerprint = hashlib.sha256(repr(evidence).encode()).hexdigest()
+        thread, text, pictures, key = await self._incoming(
+            thread_id, text, images, request_key
+        )
         guard = (
-            self.foreground.request(thread.scope, key, fingerprint)
+            self.foreground.request(
+                thread.scope, key, request_fingerprint(text, pictures)
+            )
             if self.foreground is not None
             else nullcontext()
         )
         async with guard as receipt:
             if receipt is not None and receipt.cached is not None:
                 return receipt.cached
-            references = ()
-            if receipt is not None and receipt.recovered is not None:
-                reply_message = receipt.recovered
-            else:
-                prepared = await self.vision.prepare(text, pictures)
-                with self.focus.turn(thread.scope):
-                    reply = await self.conversation.reply(
-                        IncomingMessage(
-                            thread.scope,
-                            prepared,
-                            "web",
-                            images=pictures,
-                            request_id=receipt.message_id
-                            if receipt is not None
-                            else None,
-                        )
+            reply_message, references = await self._turn_reply(
+                thread, text, pictures, receipt
+            )
+            return await self._finish_turn(
+                thread, text, reply_message, references, key, receipt
+            )
+
+    async def send_stream(
+        self,
+        thread_id: str,
+        text: Annotated[str, Form(max_length=8000)] = "",
+        images: Annotated[
+            list[UploadFile] | None, File(max_length=IMAGE_BUDGET)
+        ] = None,
+        request_key: Annotated[str, Form(max_length=120)] = "",
+    ) -> StreamingResponse:
+        """以服务器发送事件逐段返回回复，最后一帧携带完整结果。
+
+        事件类型为 delta、done 和 error；正文按模型到达顺序下发，前端据此做打字
+        机效果。连接断开时后台任务会被取消，未完成的一轮不会写入历史。
+        """
+        thread, text, pictures, key = await self._incoming(
+            thread_id, text, images, request_key
+        )
+        frames = self._frames(
+            thread, text, pictures, key, request_fingerprint(text, pictures)
+        )
+        return StreamingResponse(
+            frames,
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-store",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    async def _incoming(
+        self,
+        thread_id: str,
+        text: str,
+        images: list[UploadFile] | None,
+        request_key: str,
+    ) -> tuple[WebThread, str, tuple[Picture, ...], str]:
+        """校验会话与上传内容，返回本轮的文本、图片和请求编号。"""
+        thread = await self._thread(thread_id)
+        text = (text or "").strip()
+        if not text and not images:
+            raise ValueError("消息内容不能为空")
+        pictures = tuple([await photo(upload) for upload in (images or ())])
+        return thread, text, pictures, request_key.strip() or new_id()
+
+    async def _turn_reply(
+        self,
+        thread: WebThread,
+        text: str,
+        pictures: tuple[Picture, ...],
+        receipt: Receipt | None,
+        on_delta: Callable[[str], Awaitable[None]] | None = None,
+    ) -> tuple[dict, tuple[str, ...]]:
+        """执行一轮对话，返回可下发的前端消息和本轮记忆摘录。
+
+        图片理解在这里完成，因此流式接口拿到的增量已经是处理过的文本。
+        """
+        if receipt is not None and receipt.recovered is not None:
+            return receipt.recovered, ()
+        prepared = await self.vision.prepare(text, pictures)
+        with self.focus.turn(thread.scope):
+            reply = await self.conversation.reply(
+                IncomingMessage(
+                    thread.scope,
+                    prepared,
+                    "web",
+                    images=pictures,
+                    request_id=receipt.message_id if receipt is not None else None,
+                ),
+                on_delta=on_delta,
+            )
+        return message_payload(reply.message), reply.references
+
+    async def _finish_turn(
+        self,
+        thread: WebThread,
+        text: str,
+        reply_message: dict,
+        references: tuple[str, ...],
+        key: str,
+        receipt: Receipt | None,
+    ) -> dict:
+        """更新会话标题和精力，并把结果写入前台请求记录以便重试复用。"""
+        updated = await self.history.touch(thread, text)
+        payload = {
+            "thread": updated.payload(),
+            "reply": reply_message,
+            "references": references,
+            "energy": await self.persona.status(thread.scope),
+        }
+        if self.foreground is not None and receipt is not None:
+            await self.foreground.complete(thread.scope, key, receipt, payload)
+        return payload
+
+    async def _frames(
+        self,
+        thread: WebThread,
+        text: str,
+        pictures: tuple[Picture, ...],
+        key: str,
+        fingerprint: str,
+    ) -> AsyncIterator[str]:
+        """把一轮回复转换成事件帧，并在客户端断开时取消后台任务。"""
+        queue: asyncio.Queue[tuple[str, dict] | None] = asyncio.Queue()
+
+        async def emit(chunk: str) -> None:
+            """把一段正文排进队列，由外层按顺序写出。"""
+            await queue.put(("delta", {"text": chunk}))
+
+        async def work() -> None:
+            """执行一轮对话，无论成败都投递结束帧或错误帧。"""
+            guard = (
+                self.foreground.request(thread.scope, key, fingerprint)
+                if self.foreground is not None
+                else nullcontext()
+            )
+            try:
+                async with guard as receipt:
+                    if receipt is not None and receipt.cached is not None:
+                        await queue.put(("done", receipt.cached))
+                        return
+                    reply_message, references = await self._turn_reply(
+                        thread, text, pictures, receipt, emit
                     )
-                reply_message = message_payload(reply.message)
-                references = reply.references
-            updated = await self.history.touch(thread, text)
-            payload = {
-                "thread": updated.payload(),
-                "reply": reply_message,
-                "references": references,
-                "energy": await self.persona.status(thread.scope),
-            }
-            if self.foreground is not None and receipt is not None:
-                await self.foreground.complete(thread.scope, key, receipt, payload)
-            return payload
+                    payload = await self._finish_turn(
+                        thread, text, reply_message, references, key, receipt
+                    )
+                    await queue.put(("done", payload))
+            except ModelError:
+                await queue.put(("error", {"error": "模型暂未成功回复，请稍后重试"}))
+            except (FocusDenied, AdmissionDenied) as exc:
+                await queue.put(("error", {"error": str(exc)}))
+            except ValueError:
+                await queue.put(("error", {"error": "输入无法处理，请检查文本或图片"}))
+            except (
+                OSError,
+                TimeoutError,
+                asyncpg.PostgresError,
+                asyncpg.InterfaceError,
+            ) as exc:
+                LOGGER.warning("流式回复暂不可用，错误类型为 %s", type(exc).__name__)
+                await queue.put(
+                    ("error", {"error": "本机服务暂不可用，请检查配置后再试"})
+                )
+            except Exception as exc:
+                LOGGER.exception("流式回复失败，错误类型为 %s", type(exc).__name__)
+                await queue.put(("error", {"error": STREAM_FAILED}))
+            finally:
+                await queue.put(None)
+
+        task = asyncio.create_task(work())
+        try:
+            while True:
+                try:
+                    item = await asyncio.wait_for(queue.get(), HEARTBEAT_SECONDS)
+                except TimeoutError:
+                    yield ": ping\n\n"
+                    continue
+                if item is None:
+                    return
+                event, payload = item
+                yield sse_frame(event, payload)
+        finally:
+            if not task.done():
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
 
     async def memory(
         self, thread_id: str, q: Annotated[str, Query(max_length=500)] = ""

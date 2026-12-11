@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
 from time import monotonic
 from typing import Protocol
@@ -13,6 +13,8 @@ from kamten.models.client import (
     ModelError,
     ModelMessage,
     ModelResult,
+    StreamFinished,
+    TextDelta,
     configured_model,
     conversation_messages,
 )
@@ -32,6 +34,12 @@ class ChatProvider(Protocol):
         self, messages: tuple[ModelMessage, ...], tools: tuple[dict, ...] = ()
     ) -> ModelResult:
         """根据消息和可用工具生成下一条模型消息。"""
+        ...
+
+    async def stream(
+        self, messages: tuple[ModelMessage, ...], tools: tuple[dict, ...] = ()
+    ) -> AsyncIterator[TextDelta | StreamFinished]:
+        """按到达顺序产出文本增量，最后一项携带完整结果。"""
         ...
 
 
@@ -130,6 +138,58 @@ class RoutedModel:
             finally:
                 route.probing = False
         raise failure
+
+    async def stream(
+        self, messages: tuple[ModelMessage, ...], tools: tuple[dict, ...] = ()
+    ) -> AsyncIterator[TextDelta | StreamFinished]:
+        """按线路顺序尝试流式回复，已经输出过正文后不再切换线路。
+
+        续接失败只发生在第一个片段之前，因此调用方不会看到两条线路混在一起的内容。
+        """
+        failure = ModelError("unavailable")
+        for route in self._routes:
+            if route.reopen_at is not None:
+                if self._clock() < route.reopen_at or route.probing:
+                    continue
+                route.probing = True
+            emitted = False
+            try:
+                async for event in self._route_stream(route.provider, messages, tools):
+                    if isinstance(event, StreamFinished):
+                        route.failures = 0
+                        route.reopen_at = None
+                    else:
+                        emitted = True
+                    yield event
+                return
+            except ModelError as exc:
+                if emitted or exc.status in {400, 413, 422}:
+                    raise
+                failure = exc
+                route.failures += 1
+                if route.failures >= self._failure_limit:
+                    route.reopen_at = self._clock() + self._cooldown
+                LOGGER.info("route=%s error=%s", route.provider.name, exc.kind)
+            finally:
+                route.probing = False
+        raise failure
+
+    async def _route_stream(
+        self,
+        provider: ChatProvider,
+        messages: tuple[ModelMessage, ...],
+        tools: tuple[dict, ...],
+    ) -> AsyncIterator[TextDelta | StreamFinished]:
+        """优先使用线路的流式接口，只有整段接口时退化为一次完整回复。"""
+        stream = getattr(provider, "stream", None)
+        if stream is not None:
+            async for event in stream(messages, tools):
+                yield event
+            return
+        result = await self._attempt(provider, messages, tools)
+        if result.message.content:
+            yield TextDelta(result.message.content)
+        yield StreamFinished(result)
 
     async def respond(self, messages: tuple[Message, ...]) -> str:
         """通过线路路由为现有会话生成一条可显示的文本回复。"""

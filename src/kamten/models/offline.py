@@ -1,8 +1,15 @@
 """在没有配置远程模型时提供本地聊天和字符统计示例。"""
 
 import json
+from collections.abc import AsyncIterator
 
-from kamten.models.client import ModelMessage, ModelResult, ToolCall
+from kamten.models.client import (
+    ModelMessage,
+    ModelResult,
+    StreamFinished,
+    TextDelta,
+    ToolCall,
+)
 
 
 class OfflineModel:
@@ -37,3 +44,12 @@ class OfflineModel:
             else:
                 answer = f"你提到了「{text}」。想先从哪一部分聊起？"
         return ModelResult(ModelMessage("assistant", answer))
+
+    async def stream(
+        self, messages: tuple[ModelMessage, ...], tools: tuple[dict, ...] = ()
+    ) -> AsyncIterator[TextDelta | StreamFinished]:
+        """以流式方式返回同一份离线回复，正文作为一个片段下发。"""
+        result = await self.complete(messages, tools)
+        if result.message.content:
+            yield TextDelta(result.message.content)
+        yield StreamFinished(result)
