@@ -128,6 +128,7 @@ function show(view) {
 
 async function openThread(thread) {
     state.active = thread;
+    $("task-notice").hidden = true;
     selectedTask = null;
     $("task-detail").replaceChildren();
     const version = ++state.version;
@@ -143,6 +144,7 @@ async function openThread(thread) {
     title();
     drawMessages(snapshot.messages);
     drawEnergy(snapshot.energy);
+    await refreshNotices();
 }
 
 async function obtainThread() {
@@ -273,9 +275,21 @@ const taskLabels = {queued:"排队", running:"执行中", done:"已完成", fail
     timeout:"超时", cancelled:"已取消", interrupted:"已中断"};
 let tasksLoading = false;
 let selectedTask = null;
+let nextNotice = null;
 
 function taskStatus(value) {
     return taskLabels[value] || value;
+}
+
+async function refreshNotices() {
+    if (!state.active || !state.config?.tasks) return;
+    const thread = state.active;
+    const entries = await api(base(thread) + "/task-notices");
+    if (state.active?.id !== thread.id) return;
+    nextNotice = entries[0] || null;
+    const button = $("task-notice");
+    button.hidden = !nextNotice;
+    if (nextNotice) button.textContent = entries.length + " 条任务结果";
 }
 
 async function showTask(thread, id) {
@@ -303,6 +317,10 @@ async function showTask(thread, id) {
         textNode("p", new Date(event.created_at).toLocaleTimeString() + " · " + taskStatus(event.state))));
     panel.append(trace);
     $("task-detail").replaceChildren(panel);
+    if (!["queued","running"].includes(result.state)) {
+        await api(base(thread) + "/task-notices/" + id + "/ack",{method:"POST"});
+        await refreshNotices();
+    }
 }
 
 async function refreshTasks() {
@@ -388,7 +406,15 @@ function bind() {
     document.querySelectorAll("[data-view]").forEach((nav) => nav.addEventListener("click", safely(() => navigate(nav.dataset.view))));
     $("chat-form").addEventListener("submit", sendMessage);
     $("task-form").addEventListener("submit", safely(submitTask));
-    setInterval(() => { if (state.view === "tasks") safely(refreshTasks)(); }, 2000);
+    $("task-notice").addEventListener("click", safely(async () => {
+        if (!state.active || !nextNotice) return;
+        selectedTask = nextNotice.id;
+        await navigate("tasks");
+    }));
+    setInterval(() => {
+        if (state.view === "tasks") safely(refreshTasks)();
+        safely(refreshNotices)();
+    }, 2000);
     $("chat-input").addEventListener("input", resizeInput);
     $("chat-input").addEventListener("keydown", (event) => {
         if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {

@@ -81,6 +81,17 @@ MIGRATIONS = (
     );
     CREATE INDEX kamten_task_events_id ON kamten_task_events(task_id,seq);
     """,
+    """
+    CREATE TABLE kamten_task_notices (
+        task_id text PRIMARY KEY REFERENCES kamten_tasks(id) ON DELETE CASCADE,
+        state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','sending','sent','unknown','rejected')),
+        attempts integer NOT NULL DEFAULT 0, token text, lease_until timestamptz, echo text,
+        created_at timestamptz NOT NULL DEFAULT now(), available_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX kamten_task_notices_due ON kamten_task_notices(available_at,task_id) WHERE state='pending';
+    INSERT INTO kamten_task_notices(task_id)
+        SELECT id FROM kamten_tasks WHERE state IN ('done','failed','timeout','cancelled','interrupted');
+    """,
 )
 
 

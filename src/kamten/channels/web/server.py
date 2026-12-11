@@ -24,6 +24,7 @@ from kamten.memory.journal import Journal
 from kamten.memory.search import MemorySearch
 from kamten.models.client import ModelError
 from kamten.persona.energy import Persona
+from kamten.tasks.notices import NoticeStore
 from kamten.tasks.store import TaskStore
 
 LOGGER = logging.getLogger(__name__)
@@ -136,6 +137,8 @@ class WebPanel:
                 web.post("/api/threads/{id}/memory", self.note),
                 web.post("/api/threads/{id}/images", self.generate),
                 web.get("/api/threads/{id}/images/{job}", self.image),
+                web.get("/api/threads/{id}/task-notices", self.pending_notices),
+                web.post("/api/threads/{id}/task-notices/{task}/ack", self.ack_notice),
                 web.get("/api/threads/{id}/tasks", self.list_tasks),
                 web.post("/api/threads/{id}/tasks", self.submit_task),
                 web.get("/api/threads/{id}/tasks/{task}", self.task_detail),
@@ -149,6 +152,22 @@ class WebPanel:
         if self.tasks is None:
             raise web.HTTPConflict(reason="请用本地数据库配置启动后台任务")
         return self.tasks
+
+    async def pending_notices(self, request: web.Request) -> web.Response:
+        """显示重启后仍待查看的本会话任务结果。"""
+        thread = await self._thread(request)
+        pending = await NoticeStore(self._task_store()).pending(thread.scope)
+        return web.json_response(
+            [{"id": job.id, "state": job.state.value} for job in pending]
+        )
+
+    async def ack_notice(self, request: web.Request) -> web.Response:
+        """确认当前会话已经查看该任务结果。"""
+        thread = await self._thread(request)
+        result = await NoticeStore(self._task_store()).acknowledge(
+            thread.scope, request.match_info["task"]
+        )
+        return web.json_response({"acknowledged": result})
 
     async def list_tasks(self, request: web.Request) -> web.Response:
         """列出当前 Web 会话最近的任务。"""

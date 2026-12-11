@@ -222,6 +222,11 @@ class Gateway:
         self._responses: dict[str, asyncio.Future[dict | None]] = {}
         self._timeout = timeout
 
+    @property
+    def connected(self) -> bool:
+        """返回当前是否有正在读取的网关连接。"""
+        return self._socket is not None
+
     async def serve(self, socket: Socket, on_event: Callable[[Event], None]) -> None:
         """持续读消息，将操作结果交给对应请求，并把事件传给 on_event。
 

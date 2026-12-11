@@ -115,6 +115,11 @@ class TaskStore:
             task.attempts,
             task.detail,
         )
+        if task.state in FINAL_STATES:
+            await db.execute(
+                "INSERT INTO kamten_task_notices(task_id) VALUES ($1) ON CONFLICT DO NOTHING",
+                task.id,
+            )
 
     async def submit(
         self,

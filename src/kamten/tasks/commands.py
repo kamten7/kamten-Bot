@@ -7,6 +7,7 @@ import json
 from kamten.agent.tools import Tool
 from kamten.application.conversation import active_task_turn
 from kamten.storage.postgres import StorageError, open_postgres
+from kamten.tasks.notices import NoticeStore
 from kamten.tasks.store import TaskStore
 
 
@@ -21,7 +22,8 @@ def register_tasks(commands) -> None:
     submit.add_argument("--timeout", type=int, default=60)
     submit.add_argument("--attempts", type=int, default=1)
     actions.add_parser("list")
-    for name in ("status", "result", "cancel"):
+    actions.add_parser("inbox")
+    for name in ("status", "result", "cancel", "ack"):
         actions.add_parser(name).add_argument("id")
 
 
@@ -35,6 +37,7 @@ async def run_tasks(
     async with open_postgres(database_url) as pool:
         store = TaskStore(pool)
         action = args.task_action
+        notices = NoticeStore(store)
         if action == "submit":
             demo = args.demo_seconds is not None
             task = await store.submit(
@@ -54,6 +57,18 @@ async def run_tasks(
                     indent=2,
                 )
             )
+        elif action == "inbox":
+            print(
+                json.dumps(
+                    [task.public() for task in await notices.pending(scope)],
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+        elif action == "ack":
+            if not await notices.acknowledge(scope, args.id):
+                raise ValueError("当前会话没有这条待确认通知")
+            print("已确认")
         elif action == "cancel":
             if not await store.cancel(scope, args.id):
                 raise ValueError("找不到可取消的任务")
@@ -71,7 +86,11 @@ async def run_tasks(
             else:
                 print(
                     json.dumps(
-                        {**task.public(), "events": await store.events(scope, task.id)},
+                        {
+                            **task.public(),
+                            "events": await store.events(scope, task.id),
+                            "notification": await notices.state(scope, task.id),
+                        },
                         ensure_ascii=False,
                         indent=2,
                     )

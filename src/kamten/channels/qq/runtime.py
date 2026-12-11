@@ -20,6 +20,7 @@ from kamten.channels.qq.chat import QQChat, QQOutbound, QQPolicy
 from kamten.channels.qq.onebot import Event, Gateway, numeric_id
 from kamten.channels.qq.queue import ChatQueue
 from kamten.persona.energy import Persona
+from kamten.channels.qq.task_notice import build_task_notifier
 from kamten.tasks.store import TaskStore
 
 LOGGER = logging.getLogger(__name__)
@@ -136,10 +137,11 @@ async def run_qq(
         configured_vision(os.environ),
         Archive(Path(output)) if output else None,
     )
+    outlet = QQOutbound(gateway, file_root=settings.file_root)
     app = QQChat(
         settings.policy,
         conversation,
-        QQOutbound(gateway, file_root=settings.file_root),
+        outlet,
         switch_model=switch_model,
         persona=persona,
         tasks=tasks,
@@ -154,6 +156,13 @@ async def run_qq(
         if app.policy.accepts(event) and queue.submit(event):
             app.observe(event)
 
+    dispatch = (
+        asyncio.create_task(
+            build_task_notifier(tasks, settings.policy, outlet, gateway, app).run()
+        )
+        if tasks is not None
+        else None
+    )
     delay = reconnect_delay
     clock = asyncio.get_running_loop().time
     try:
@@ -185,6 +194,9 @@ async def run_qq(
             await asyncio.sleep(delay)
             delay = min(delay * 2, 30)
     finally:
+        if dispatch is not None:
+            dispatch.cancel()
+            await asyncio.gather(dispatch, return_exceptions=True)
         await queue.close()
         await app.close()
         await media.close()

@@ -168,6 +168,11 @@ class QQChat:
             else None
         )
 
+    @property
+    def paused(self) -> bool:
+        """返回当前是否暂停自动回复与补报。"""
+        return self._paused
+
     def observe(self, event: Event) -> None:
         """通知追问计时器有新消息到达，取消同一私聊的旧追问。"""
         if self._media:
