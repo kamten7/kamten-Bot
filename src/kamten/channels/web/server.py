@@ -1,8 +1,11 @@
 """组装 FastAPI 应用、本机访问限制与 Uvicorn 服务。"""
 
+import asyncio
 import logging
+import os
 import re
 from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager, suppress
 
 import asyncpg
 from fastapi import FastAPI, HTTPException, Request
@@ -13,7 +16,9 @@ from uvicorn import Config, Server
 
 from kamten.channels.web.creative import creative_router
 from kamten.channels.web.demo import demo_router
+from kamten.channels.web.frames import frame_router
 from kamten.channels.web.routes import WebPanel
+from kamten.focus.android import AndroidBridge
 from kamten.focus.modes import FocusDenied
 from kamten.media.images import IMAGE_BUDGET, MAX_BYTES
 from kamten.models.client import ModelError
@@ -23,7 +28,7 @@ LOGGER = logging.getLogger(__name__)
 MAX_FORM = IMAGE_BUDGET * MAX_BYTES + 65536
 INVALID_INPUT = "输入无法处理，请检查文本、图片格式或大小"
 CONTENT_POLICY = (
-    "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; "
+    "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; "
     "base-uri 'none'; form-action 'self'"
 )
 DOCS_POLICY = (
@@ -97,14 +102,33 @@ async def index() -> FileResponse:
 
 async def asset(name: str) -> FileResponse:
     """只发行工作台需要的两项静态资源。"""
-    if name not in {"app.js", "focus.js", "style.css"}:
+    if name not in {"app.js", "focus.js", "frames.js", "style.css"}:
         raise HTTPException(404)
     return FileResponse(WEB_ROOT / "assets" / name)
 
 
 def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
     """使用已装配的服务创建 FastAPI 应用，并按启动方式提供静态资源。"""
+
+    async def expire() -> None:
+        """在前端未轮询时也清理过期模式。"""
+        while True:
+            await asyncio.sleep(min(panel.focus.idle_seconds, 2))
+            panel.focus.sweep()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        """启动定期清理，并随 HTTP 服务退出。"""
+        watchdog = asyncio.create_task(expire())
+        try:
+            yield
+        finally:
+            watchdog.cancel()
+            with suppress(asyncio.CancelledError):
+                await watchdog
+
     app = FastAPI(
+        lifespan=lifespan,
         title="kamten-Bot API",
         max_body_size=MAX_FORM,
         redoc_url=None,
@@ -115,7 +139,16 @@ def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, http_error)
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.include_router(panel.router())
-    app.include_router(demo_router(panel), prefix="/api")
+    adb = os.getenv("KAMTEN_FOCUS_ADB")
+    android = (
+        AndroidBridge(
+            panel.focus, adb, os.getenv("KAMTEN_FOCUS_EMULATOR", "emulator-5554")
+        )
+        if adb
+        else None
+    )
+    app.include_router(demo_router(panel, android), prefix="/api")
+    app.include_router(frame_router(panel), prefix="/api")
     if panel.studio is not None:
         app.include_router(creative_router(panel, panel.studio), prefix="/api")
     if serve_assets:

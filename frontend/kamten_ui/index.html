@@ -102,6 +102,8 @@
           <label>模式 <select id="focus-mode">
             <option value="creative">创作项目</option>
             <option value="browser">浏览器演示</option>
+            <option value="android">Android 演示</option>
+            <option value="camera">相机与视频帧</option>
           </select></label>
           <button class="primary" type="button" id="focus-enter">进入</button>
           <button class="link" type="button" id="focus-exit" disabled>退出</button>
@@ -127,6 +129,8 @@
           <img id="focus-creative-image" alt="项目图像" hidden>
         </div>
         <div id="focus-demo" class="focus-card" hidden>
+          <button class="link" type="button" id="focus-android-connect" hidden>连接本机模拟器</button>
+          <p id="focus-demo-source" class="muted"></p>
           <div class="demo-board" aria-label="自建测试控件">
             <strong id="focus-demo-state"></strong>
             <div id="focus-demo-controls" class="focus-row"></div>
@@ -139,6 +143,21 @@
           <img id="focus-screenshot" alt="演示控件快照" hidden>
           <p id="focus-demo-feedback" class="muted" role="status"></p>
           <details><summary>宏的操作记录</summary><pre id="focus-demo-steps"></pre></details>
+        </div>
+        <div id="focus-camera" class="focus-card" hidden>
+          <div class="focus-row">
+            <button class="primary" type="button" id="focus-camera-open">授权并开启相机</button>
+            <button class="link" type="button" id="focus-frame-capture" disabled>采集三帧</button>
+            <button class="link" type="button" id="focus-camera-stop">停止并撤销</button>
+          </div>
+          <video id="focus-video-preview" muted playsinline hidden></video>
+          <label>测试图片（两到三张）
+            <input type="file" id="focus-frame-images" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+          </label>
+          <button class="link" type="button" id="focus-frame-upload">分析测试图片</button>
+          <label>本地测试视频 <input type="file" id="focus-frame-video" accept="video/*"></label>
+          <button class="link" type="button" id="focus-video-upload">从视频分析三帧</button>
+          <p class="muted" id="focus-frame-result" role="status"></p>
         </div>
       </section>
 

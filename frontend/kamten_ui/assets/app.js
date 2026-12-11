@@ -117,7 +117,7 @@ function drawMessages(messages) {
 }
 
 function show(view) {
-    if (state.view === "focus" && view !== "focus") focusUI.releasePreview();
+    if (state.view === "focus" && view !== "focus") focusUI.hide();
     state.view = view;
     notice();
     Object.keys(labels).forEach((key) => { $(key + "-view").hidden = key !== view; });

@@ -1,4 +1,6 @@
 // 聚焦操作始终携带当前会话和本次进入时的授权编号。
+import { bindFrames } from "./frames.js";
+
 const modeNames = { creative: "创作项目", browser: "浏览器演示", android: "Android 演示", camera: "相机与视频帧" };
 const reasons = { exited: "手动退出", timeout: "空闲超时", switched: "切换模式" };
 const demoLabels = { ready: "待标记", selected: "已标记", done: "已确认" };
@@ -41,6 +43,8 @@ export function bindFocus({ api, base, obtainThread, getThread, show, safely, te
             projectId = null;
             steps = [];
             releasePreview();
+            media.stop();
+            el("focus-demo-feedback").textContent = "";
             el("focus-projects").replaceChildren();
             el("focus-role").replaceChildren(new Option("无需参考图", ""));
             el("focus-creative-image").hidden = true;
@@ -58,12 +62,16 @@ export function bindFocus({ api, base, obtainThread, getThread, show, safely, te
                 : "";
         el("focus-exit").disabled = !snapshot?.token;
         el("focus-creative").hidden = snapshot?.mode !== "creative";
-        el("focus-demo").hidden = snapshot?.mode !== "browser";
+        el("focus-demo").hidden = !["browser", "android"].includes(snapshot?.mode);
+        el("focus-camera").hidden = snapshot?.mode !== "camera";
         return changed;
     }
 
     function renderDemo(view) {
         steps = view.steps;
+        el("focus-android-connect").hidden = !view.connectable || view.native;
+        el("focus-demo-source").textContent = current.mode === "android"
+            ? (view.native ? "本机 Android 模拟器" : "Android 离线演示") : "浏览器演示页面";
         el("focus-demo-state").textContent = demoLabels[view.state];
         el("focus-demo-controls").replaceChildren(...view.controls.map((control) => {
             const button = textNode("button", control.label, "primary");
@@ -107,7 +115,7 @@ export function bindFocus({ api, base, obtainThread, getThread, show, safely, te
         if (getThread()?.id !== thread.id) return;
         if (draw(snapshot, thread.id)) {
             if (snapshot.mode === "creative") await loadProjects();
-            if (snapshot.mode === "browser") renderDemo(await action("/demo"));
+            if (["browser", "android"].includes(snapshot.mode)) renderDemo(await action("/demo"));
         }
     }
 
@@ -121,7 +129,12 @@ export function bindFocus({ api, base, obtainThread, getThread, show, safely, te
         const snapshot = await api(base(thread) + "/focus", json({ mode: el("focus-mode").value }));
         draw(snapshot, thread.id);
         if (snapshot.mode === "creative") await loadProjects();
-        if (snapshot.mode === "browser") renderDemo(await action("/demo"));
+        if (["browser", "android"].includes(snapshot.mode)) renderDemo(await action("/demo"));
+    });
+
+    click("focus-android-connect", async () => {
+        renderDemo(await action("/demo/connect", { method: "POST" }));
+        await refresh();
     });
 
     click("focus-exit", async () => {
@@ -194,5 +207,6 @@ export function bindFocus({ api, base, obtainThread, getThread, show, safely, te
         el("focus-screenshot").hidden = false;
     });
 
-    return { refresh, releasePreview };
+    const media = bindFrames({ el, api, context, safely, json });
+    return { refresh, hide: () => { releasePreview(); media.stop(); } };
 }
