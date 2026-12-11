@@ -65,6 +65,7 @@
         </section>
 
         <section id="memory-view" class="station tool-view" hidden aria-label="记忆">
+          <p class="station-head"><b>记忆</b><span>本会话的笔记与日记</span></p>
           <form id="memory-search" class="inline-form">
             <label for="memory-query">搜索当前会话的记忆</label>
             <div><input id="memory-query" type="search" maxlength="500" placeholder="输入关键词"><button class="primary">搜索</button></div>
@@ -77,6 +78,7 @@
         </section>
 
         <section id="create-view" class="station tool-view" hidden aria-label="创作">
+          <p class="station-head"><b>创作</b><span>生成图片，或用参考图修改</span></p>
           <form id="create-form" class="inline-form">
             <label for="create-input">你想画什么？</label>
             <textarea id="create-input" rows="4" maxlength="2000" placeholder="例如：一张暖色系的旅行海报" required></textarea>
@@ -87,6 +89,7 @@
         </section>
 
         <section id="tasks-view" class="station tool-view" hidden aria-label="后台任务">
+          <p class="station-head"><b>任务</b><span>交给后台，完成后回到对话</span></p>
           <form id="task-form" class="inline-form">
             <label for="task-input">交给后台处理</label>
             <textarea id="task-input" rows="3" maxlength="4000" placeholder="例如：整理三条系统设计复习要点" required></textarea>
@@ -98,6 +101,7 @@
         </section>
 
         <section id="focus-view" class="station tool-view" hidden aria-label="聚焦工作台">
+          <p class="station-head"><b>聚焦</b><span>一次只做一件事</span></p>
           <div class="focus-row">
             <label>模式 <select id="focus-mode">
               <option value="creative">创作项目</option>
@@ -162,6 +166,7 @@
         </section>
 
         <section id="workshop-view" class="station tool-view" hidden aria-label="工坊">
+          <p class="station-head"><b>工坊</b><span>自动运行的核对报告</span></p>
           <p id="workshop-unavailable" class="muted" hidden>用本地 PostgreSQL 配置启动后可使用工坊。</p>
           <form id="workshop-options" class="focus-card focus-options">
             <div class="focus-row">
@@ -217,6 +222,7 @@
         </section>
 
         <section id="debug-view" class="station tool-view debug-view" hidden aria-label="调试面板">
+          <p class="station-head"><b>调试</b><span>只读 · 已脱敏 · 保留 7 天</span></p>
           <p class="muted">只读调试面板：查看会话阶段、工具轨迹、模型用量、后台任务和记忆召回。展示与导出的内容都会先脱敏。</p>
           <div class="debug-toolbar">
             <label>会话 <select id="debug-thread"></select></label>
@@ -245,6 +251,7 @@
         </section>
 
         <section id="settings-view" class="station tool-view" hidden aria-label="设置">
+          <p class="station-head"><b>设置</b><span>由启动参数决定，只读</span></p>
           <div class="settings-list" id="settings-list"></div>
           <p class="muted">模型与存储配置由本地启动参数和环境变量决定。</p>
         </section>
