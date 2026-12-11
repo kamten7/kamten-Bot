@@ -23,6 +23,17 @@ kamten-Bot 是一款以知性姐姐为角色的异步 AI 聊天搭子。项目�
 
 启动后打开 `http://127.0.0.1:8765`。浏览器可以聊天、上传图片、管理当前会话的笔记并生成图片。传入本地存储配置可在重启后恢复会话。使用 `web --port` 可指定其他本机端口。
 
+## 后台任务
+
+后台任务使用同一 PostgreSQL，并由单独进程执行。先用本地存储配置启动执行器，再打开网页提交任务。
+
+    kamten --config kamten.toml worker --concurrency 2
+    kamten --config kamten.toml web
+
+在网页左侧打开「任务」。首次联调保留「使用 8 秒联调任务」勾选。提交后可切回对话，稍后查看状态记录和下载文本报告。命令行可用 `task submit`、`task list`、`task status`、`task result`、`task cancel` 和 `task inbox`。已查看的通知可用 `task ack` 确认。
+
+QQ 白名单会话可用 `/task submit 内容`、`/task list`、`/task status 任务号` 和 `/task cancel 任务号`。发送后无法确认的通知可从任务详情核对，程序保留结果供查询。
+
 ## 连接模型
 
 设置 `KAMTEN_MODEL` 和 `KAMTEN_BASE_URL` 后使用兼容接口。服务要求鉴权时，从本地环境提供 `KAMTEN_API_KEY`。如需备用服务，可设置对应的 `KAMTEN_FALLBACK_MODEL`、`KAMTEN_FALLBACK_BASE_URL` 和 `KAMTEN_FALLBACK_API_KEY`。
