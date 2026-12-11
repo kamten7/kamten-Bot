@@ -18,6 +18,7 @@
         <button type="button" data-view="memory"><span class="icon icon-memory" aria-hidden="true"></span> 记忆</button>
         <button type="button" data-view="create"><span class="icon icon-create" aria-hidden="true"></span> 创作</button>
         <button type="button" data-view="tasks"><span class="icon icon-memory" aria-hidden="true"></span> 任务</button>
+        <button type="button" data-view="focus"><span class="icon icon-create" aria-hidden="true"></span> 聚焦</button>
         <button type="button" data-view="settings"><span class="icon icon-settings" aria-hidden="true"></span> 设置</button>
       </nav>
       <div class="sidebar-rule"></div>
@@ -94,6 +95,51 @@
         </form>
         <div id="task-list" class="records" aria-live="polite"></div>
         <div id="task-detail" class="records"></div>
+      </section>
+
+      <section id="focus-view" class="tool-view" hidden aria-label="聚焦工作台">
+        <div class="focus-row">
+          <label>模式 <select id="focus-mode">
+            <option value="creative">创作项目</option>
+            <option value="browser">浏览器演示</option>
+          </select></label>
+          <button class="primary" type="button" id="focus-enter">进入</button>
+          <button class="link" type="button" id="focus-exit" disabled>退出</button>
+        </div>
+        <p id="focus-status" role="status"></p>
+        <p id="focus-tool-list" class="muted"></p>
+        <p id="focus-summary" class="muted"></p>
+        <div id="focus-creative" class="focus-card" hidden>
+          <label>已有项目 <select id="focus-projects"></select></label>
+          <label>项目名称 <input id="focus-title" maxlength="120"></label>
+          <label>提示词 <textarea id="focus-prompt" rows="4" maxlength="2000"></textarea></label>
+          <div class="focus-row">
+            <button class="primary" type="button" id="focus-project-create">新建项目</button>
+            <button class="link" type="button" id="focus-extract">带入最近消息</button>
+          </div>
+          <label>角色名称 <input id="focus-role-name" maxlength="120"></label>
+          <label>角色图片 <input type="file" id="focus-role-file" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+          <div class="focus-row">
+            <button class="link" type="button" id="focus-role-add">添加角色素材</button>
+            <label>生成时使用 <select id="focus-role"></select></label>
+          </div>
+          <button class="primary" type="button" id="focus-render">生成并保存</button>
+          <img id="focus-creative-image" alt="项目图像" hidden>
+        </div>
+        <div id="focus-demo" class="focus-card" hidden>
+          <div class="demo-board" aria-label="自建测试控件">
+            <strong id="focus-demo-state"></strong>
+            <div id="focus-demo-controls" class="focus-row"></div>
+          </div>
+          <div class="focus-row">
+            <button class="link" type="button" id="focus-capture">查看快照</button>
+            <button class="link" type="button" id="focus-macro-save">保存宏</button>
+            <button class="link" type="button" id="focus-macro-play">回放宏</button>
+          </div>
+          <img id="focus-screenshot" alt="演示控件快照" hidden>
+          <p id="focus-demo-feedback" class="muted" role="status"></p>
+          <details><summary>宏的操作记录</summary><pre id="focus-demo-steps"></pre></details>
+        </div>
       </section>
 
       <section id="settings-view" class="tool-view" hidden aria-label="设置">

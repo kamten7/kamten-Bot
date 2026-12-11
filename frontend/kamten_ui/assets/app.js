@@ -1,13 +1,15 @@
 "use strict";
 
+import { bindFocus } from "./focus.js";
+
 const $ = (id) => document.getElementById(id);
-const labels = { chat: "新对话", memory: "记忆", create: "创作", tasks: "任务", settings: "设置" };
+const labels = { chat: "新对话", memory: "记忆", create: "创作", tasks: "任务", focus: "聚焦", settings: "设置" };
 const state = { active: null, view: "chat", threads: [], config: null, files: [], busy: false,
     opening: null, refs: new Map(), version: 0 };
 
 async function api(path, options = {}) {
     // 修改类请求由本机网页发起，浏览器自动为上传表单设置边界。
-    const response = await fetch(path, { ...options, headers: { "X-Kamten-Request": "1" } });
+    const response = await fetch(path, { ...options, headers: { "X-Kamten-Request": "1", ...options.headers } });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "暂时无法完成操作");
     return data;
@@ -115,6 +117,7 @@ function drawMessages(messages) {
 }
 
 function show(view) {
+    if (state.view === "focus" && view !== "focus") focusUI.releasePreview();
     state.view = view;
     notice();
     Object.keys(labels).forEach((key) => { $(key + "-view").hidden = key !== view; });
@@ -379,6 +382,7 @@ async function navigate(view) {
     show(view);
     if (view === "memory") await refreshMemory();
     if (view === "tasks") await refreshTasks();
+    if (view === "focus") await focusUI.refresh();
 }
 
 function bind() {
@@ -413,6 +417,7 @@ function bind() {
     }));
     setInterval(() => {
         if (state.view === "tasks") safely(refreshTasks)();
+        if (state.view === "focus") safely(focusUI.refresh)();
         safely(refreshNotices)();
     }, 2000);
     $("chat-input").addEventListener("input", resizeInput);
@@ -495,4 +500,5 @@ async function start() {
     const saved = state.threads.find((thread) => thread.id === localStorage.getItem("kamten-thread"));
     if (saved) await openThread(saved);
 }
+const focusUI = bindFocus({ api, base, obtainThread, getThread: () => state.active, show, safely, textNode });
 safely(start)();
