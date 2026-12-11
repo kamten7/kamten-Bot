@@ -227,7 +227,10 @@ async function sendMessage(event) {
         waiting = row("assistant", "正在回复…", true);
         $("messages").append(preview, waiting);
         $("timeline").scrollTop = $("timeline").scrollHeight;
-        const result = await api(base(thread) + "/messages", { method: "POST", body: form });
+        // 回复最多等两分钟；超时就恢复输入框，避免一直卡在「正在回复」。
+        const result = await api(base(thread) + "/messages", {
+            method: "POST", body: form, signal: AbortSignal.timeout(120000),
+        });
         state.retry = null;
         state.refs.set(thread.id, result.references);
         if (state.active?.id === thread.id) {
@@ -269,7 +272,8 @@ async function sendMessage(event) {
             field.value = text;
             resizeInput();
         }
-        notice(error.message, true);
+        const reason = error.name === "TimeoutError" ? "等太久了，先停一下。要重发吗？" : error.message;
+        notice(reason, true);
     } finally {
         state.busy = false;
         $("send").disabled = false;
