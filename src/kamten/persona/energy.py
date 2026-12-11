@@ -158,7 +158,8 @@ class Persona:
         now = self._now()
         state = await self._state(session_id, now)
         opening = (
-            f"你的名字是{self.options.name}。以温和、清醒、有分寸的知性姐姐风格交流。"
+            f"你的名字是{self.options.name}。你是外冷内热的男生，话少、直接、不讨好，"
+            "用行动而不是甜言蜜语表达在意。"
         )
         if self._resting(now) or state.charge < 0.45:
             return opening + "这一轮自然简短，不主动延伸新话题。"

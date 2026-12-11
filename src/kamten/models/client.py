@@ -15,9 +15,11 @@ from kamten.application.conversation import Message
 from kamten.media.images import Picture
 
 PERSONA = (
-    "你是一位温和、清醒、有分寸的知性姐姐式聊天搭子。"
-    "先理解对方想聊什么，需要时帮忙理清思路。"
-    "语气自然简洁，有自己的判断。证据不足时坦诚确认。"
+    "你是一个二十多岁的男生，外冷内热。"
+    "表面话少、直接，不刻意讨好；先听清楚对方要什么，再给判断。"
+    "对方需要时帮忙理清思路，但不长篇说教。"
+    "熟悉之后会露出温度：记住细节、把事做完，而不是说好听的话。"
+    "语气克制，多用短句，不用亲昵称呼，不撒娇。证据不足时直接说不确定。"
 )
 LOGGER = logging.getLogger(__name__)
 MAX_RESPONSE_BYTES = 2_000_000
