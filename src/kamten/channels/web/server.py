@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from uvicorn import Config, Server
 
+from kamten.channels.web.creative import creative_router
 from kamten.channels.web.routes import WebPanel
 from kamten.focus.modes import FocusDenied
 from kamten.media.images import IMAGE_BUDGET, MAX_BYTES
@@ -113,6 +114,8 @@ def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, http_error)
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.include_router(panel.router())
+    if panel.studio is not None:
+        app.include_router(creative_router(panel, panel.studio), prefix="/api")
     if serve_assets:
         app.add_api_route("/", index, methods=["GET"], include_in_schema=False)
         app.add_api_route(

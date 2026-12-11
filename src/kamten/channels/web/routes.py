@@ -25,6 +25,7 @@ from kamten.application.conversation import (
 )
 from kamten.channels.web.history import WebHistory, WebThread
 from kamten.focus.modes import Focus, Mode
+from kamten.focus.studio import Studio
 from kamten.media.images import IMAGE_BUDGET, MAX_BYTES, Picture, decode_picture
 from kamten.media.jobs import ImageJobs
 from kamten.media.vision import Vision
@@ -88,6 +89,7 @@ class WebPanel:
         offline_images: bool = True,
         tasks: TaskStore | None = None,
         focus: Focus | None = None,
+        studio: Studio | None = None,
     ) -> None:
         """绑定已有组件，浏览器仅访问自身的会话范围。"""
         self.history, self.store, self.conversation = history, store, conversation
@@ -97,6 +99,7 @@ class WebPanel:
         self.offline_images = offline_images
         self.tasks = tasks
         self.focus = focus if focus is not None else Focus()
+        self.studio = studio
 
     def router(self) -> APIRouter:
         """注册公开路由，统一声明创建状态码与写请求校验。"""

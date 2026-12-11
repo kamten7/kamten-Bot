@@ -69,6 +69,15 @@ class Archive:
             ).fetchall()
         return tuple(Artifact(key, label, self.root / key) for key, label in rows)
 
+    def get(self, scope: str, kind: str, key: str) -> Artifact | None:
+        """按会话、类别和编号核对单个归档引用。"""
+        with closing(self.connect()) as db:
+            row = db.execute(
+                "SELECT label FROM artifacts WHERE scope=? AND kind=? AND id=?",
+                (scope, kind, key),
+            ).fetchone()
+        return Artifact(key, row[0], self.root / key) if row is not None else None
+
     def remove(self, scope: str, kind: str, key: str) -> bool:
         """删除本会话的引用，仅在没有其他引用时删除文件。"""
         with closing(self.connect()) as db, db:

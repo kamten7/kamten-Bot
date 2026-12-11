@@ -18,6 +18,7 @@ from kamten.media.creation import OfflineImageProvider, configured_creator
 from kamten.media.jobs import ImageJobs
 from kamten.config.settings import Settings, SettingsError, load_settings
 from kamten.focus.modes import Focus
+from kamten.focus.studio import Studio
 from kamten.media.commands import register_media, run_media
 from kamten.media.images import IMAGE_BUDGET, PictureCache
 from kamten.media.vision import configured_vision
@@ -122,6 +123,8 @@ async def run_configured(
         if args.command in {"api", "web"}:
             provider = configured_creator(os.environ)
             root = Path(os.getenv("KAMTEN_MEDIA_ROOT") or "media-data")
+            archive = Archive(root)
+            jobs = ImageJobs(archive, provider)
             panel = WebPanel(
                 WebHistory(pool),
                 store,
@@ -131,7 +134,8 @@ async def run_configured(
                 offline=model is None,
                 journal=journal,
                 search=search,
-                jobs=ImageJobs(Archive(root), provider),
+                jobs=jobs,
+                studio=Studio(archive, jobs),
                 offline_images=isinstance(provider, OfflineImageProvider),
                 tasks=tasks,
                 focus=focus,
