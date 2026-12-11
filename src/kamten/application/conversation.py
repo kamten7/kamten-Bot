@@ -10,6 +10,12 @@ from typing import Protocol
 from uuid import uuid4
 
 from kamten.media.images import Picture
+from kamten.observability.trace import (
+    TraceRecorder,
+    end_trace,
+    record_event,
+    start_trace,
+)
 
 
 # 通过程序提供当前会话和消息编号，模型参数无法选择其他会话。
@@ -169,6 +175,7 @@ class Conversation:
         persona: ConversationPersona | None = None,
         now: Callable[[], datetime] = utc_now,
         make_id: Callable[[], str] = new_id,
+        trace: TraceRecorder | None = None,
     ) -> None:
         """绑定模型和历史存储，允许测试注入固定时钟和编号来源。"""
         self._model = model
@@ -177,6 +184,7 @@ class Conversation:
         self._store = store
         self._now = now
         self._make_id = make_id
+        self._trace = trace
         self._locks: dict[str, asyncio.Lock] = {}
 
     def _message(self, role: Role, text: str) -> Message:
@@ -201,38 +209,67 @@ class Conversation:
             user = self._message(Role.USER, text)
             if incoming.request_id is not None:
                 user = replace(user, id=incoming.request_id)
-            memory = (
-                await self._memory.prepare(incoming.session_id, text)
-                if self._memory
-                else MemoryContext()
-            )
-            # 回忆只参与本轮推理，避免下一轮把回忆重复写进历史。
-            style = (
-                await self._persona.hint(incoming.session_id) if self._persona else ""
-            )
-            context = tuple(
-                self._message(Role.SYSTEM, prompt)
-                for prompt in (style, memory.prompt)
-                if prompt
-            )
-            model_input = (
-                replace(user, images=incoming.images) if incoming.images else user
-            )
-            turn = active_task_turn.set((incoming.session_id, user.id))
+            # 轨迹以用户消息编号作为轮次编号，重试时仍能对应同一轮。
+            trace_token = start_trace(self._trace, incoming.session_id, user.id)
             try:
-                answer = await self._model.respond((*context, *history, model_input))
+                await record_event(
+                    "turn",
+                    "start",
+                    channel=incoming.channel,
+                    proactive=incoming.proactive,
+                    text_chars=len(text),
+                )
+                memory = (
+                    await self._memory.prepare(incoming.session_id, text)
+                    if self._memory
+                    else MemoryContext()
+                )
+                if memory.references:
+                    await record_event(
+                        "memory",
+                        "recalled",
+                        count=len(memory.references),
+                        references=list(memory.references),
+                    )
+                # 回忆只参与本轮推理，避免下一轮把回忆重复写进历史。
+                style = (
+                    await self._persona.hint(incoming.session_id)
+                    if self._persona
+                    else ""
+                )
+                context = tuple(
+                    self._message(Role.SYSTEM, prompt)
+                    for prompt in (style, memory.prompt)
+                    if prompt
+                )
+                model_input = (
+                    replace(user, images=incoming.images) if incoming.images else user
+                )
+                turn = active_task_turn.set((incoming.session_id, user.id))
+                try:
+                    answer = await self._model.respond(
+                        (*context, *history, model_input)
+                    )
+                finally:
+                    active_task_turn.reset(turn)
+                if not answer.strip():
+                    raise ValueError("模型返回了空回复")
+                assistant = self._message(Role.ASSISTANT, answer)
+                if incoming.request_id is not None:
+                    assistant = replace(
+                        assistant, id=incoming.request_id + ":assistant"
+                    )
+                await self._store.append(incoming.session_id, (user, assistant))
+                if self._persona is not None:
+                    await self._persona.replied(incoming.session_id, incoming.proactive)
+                if self._memory is not None:
+                    await self._memory.after_reply(incoming.session_id)
+                await record_event("stop", "answered", reply_chars=len(answer))
+            except Exception as exc:
+                await record_event("stop", "failed", kind=type(exc).__name__)
+                raise
             finally:
-                active_task_turn.reset(turn)
-            if not answer.strip():
-                raise ValueError("模型返回了空回复")
-            assistant = self._message(Role.ASSISTANT, answer)
-            if incoming.request_id is not None:
-                assistant = replace(assistant, id=incoming.request_id + ":assistant")
-            await self._store.append(incoming.session_id, (user, assistant))
-            if self._persona is not None:
-                await self._persona.replied(incoming.session_id, incoming.proactive)
-            if self._memory is not None:
-                await self._memory.after_reply(incoming.session_id)
+                end_trace(trace_token)
         return Reply(
             incoming.session_id, incoming.channel, assistant, memory.references
         )

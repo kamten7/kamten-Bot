@@ -115,6 +115,7 @@ async def asset(name: str) -> FileResponse:
         "style.css",
         "workshop.js",
         "workshop-events.js",
+        "debug.js",
     }:
         raise HTTPException(404)
     return FileResponse(WEB_ROOT / "assets" / name)
@@ -158,13 +159,32 @@ def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
                 LOGGER.warning("工坊调度暂不可用，错误类型为 %s", type(exc).__name__)
             await asyncio.sleep(1)
 
+    async def expire_debug() -> None:
+        """按保留期清理轨迹与反馈，每小时检查一次。"""
+        while True:
+            try:
+                if panel.debug is not None:
+                    await panel.debug.purge()
+            except (
+                asyncpg.PostgresError,
+                asyncpg.InterfaceError,
+                OSError,
+                TimeoutError,
+            ) as exc:
+                LOGGER.warning(
+                    "调试轨迹清理暂不可用，错误类型为 %s", type(exc).__name__
+                )
+            await asyncio.sleep(3600)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         """启动定期清理，并随 HTTP 服务退出。"""
         watchdog = asyncio.create_task(expire())
         schedules = []
+        if panel.debug is not None:
+            schedules.append(asyncio.create_task(expire_debug()))
         if runner is not None and events is not None and publications is not None:
-            schedules = [
+            schedules.extend(
                 asyncio.create_task(automate(action))
                 for action in (
                     runner.tick,
@@ -172,7 +192,7 @@ def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
                     events.dispatch,
                     publications.drain_one,
                 )
-            ]
+            )
         try:
             yield
         finally:
@@ -195,6 +215,8 @@ def create_app(panel: WebPanel, *, serve_assets: bool = False) -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, http_error)
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.include_router(panel.router())
+    if panel.debug is not None:
+        app.include_router(panel.debug.router(), prefix="/api")
     if runner is not None and events is not None and publications is not None:
         app.include_router(workshop_router(panel, runner), prefix="/api")
         app.include_router(social_router(panel, events, publications), prefix="/api")

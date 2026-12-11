@@ -3,9 +3,10 @@
 import { bindFocus } from "./focus.js";
 import { bindWorkshop } from "./workshop.js";
 import { bindWorkshopEvents } from "./workshop-events.js";
+import { bindDebug } from "./debug.js";
 
 const $ = (id) => document.getElementById(id);
-const labels = { chat: "新对话", memory: "记忆", create: "创作", tasks: "任务", focus: "聚焦", workshop: "工坊", settings: "设置" };
+const labels = { chat: "新对话", memory: "记忆", create: "创作", tasks: "任务", focus: "聚焦", workshop: "工坊", debug: "调试", settings: "设置" };
 const state = { active: null, view: "chat", threads: [], config: null, files: [], busy: false,
     opening: null, retry: null, refs: new Map(), version: 0 };
 
@@ -122,6 +123,7 @@ function show(view) {
     if (state.view === "focus" && view !== "focus") focusUI.hide();
     state.view = view;
     notice();
+    document.body.classList.toggle("debug-mode", view === "debug");
     Object.keys(labels).forEach((key) => { $(key + "-view").hidden = key !== view; });
     document.querySelectorAll("[data-view]").forEach((nav) => {
         if (nav.dataset.view === view) nav.setAttribute("aria-current", "page");
@@ -393,6 +395,7 @@ async function navigate(view) {
     if (view === "tasks") await refreshTasks();
     if (view === "focus") await focusUI.refresh();
     if (view === "workshop") await workshopUI.refresh();
+    if (view === "debug") await debugUI.refresh();
 }
 
 function bind() {
@@ -514,5 +517,6 @@ async function start() {
 const focusUI = bindFocus({ api, base, obtainThread, getThread: () => state.active, show, safely, textNode });
 const workshopUI = bindWorkshop({ api, base, obtainThread, getThread: () => state.active, show, safely, textNode, available: () => Boolean(state.config?.workshop) });
 const workshopEvents = bindWorkshopEvents({ api, base, getThread: () => state.active, safely, textNode });
+const debugUI = bindDebug({ api, getThread: () => state.active, safely, textNode });
 workshopUI.onEvents(workshopEvents.refresh);
 safely(start)();

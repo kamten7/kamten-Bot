@@ -12,6 +12,7 @@ from kamten.agent.tools import ToolRegistry
 from kamten.application.conversation import Message
 from kamten.models.client import ModelError, ModelMessage, conversation_messages
 from kamten.models.routing import ChatProvider
+from kamten.observability.trace import record_event
 
 LOGGER = logging.getLogger(__name__)
 
@@ -79,17 +80,34 @@ class ToolLoop:
             granted = frozenset() if final_round else self._allowed_tools()
             tools = self._registry.describe(granted)
             started = monotonic()
+            await record_event(
+                "round",
+                "request",
+                round=index,
+                final=final_round,
+                tools=sorted(granted),
+            )
             LOGGER.info("turn=%s round=%d phase=request", turn, index)
             result = await self._model.complete(tuple(history), tools)
+            elapsed = (monotonic() - started) * 1000
             LOGGER.info(
                 "turn=%s round=%d phase=response ms=%d prompt=%s completion=%s",
                 turn,
                 index,
-                (monotonic() - started) * 1000,
+                elapsed,
                 result.usage.prompt_tokens,
                 result.usage.completion_tokens,
             )
             block = result.message
+            await record_event(
+                "model",
+                "ok",
+                round=index,
+                duration_ms=round(elapsed),
+                prompt_tokens=result.usage.prompt_tokens,
+                completion_tokens=result.usage.completion_tokens,
+                calls=len(block.calls),
+            )
             if not block.calls:
                 if block.content and block.content.strip():
                     return block.content
@@ -107,6 +125,7 @@ class ToolLoop:
             for call in block.calls:
                 call_ref = hashlib.sha256(call.id.encode()).hexdigest()[:12]
                 # 同时检查模型看到的权限和当前权限，防止工具执行期间权限收回后继续使用。
+                call_started = monotonic()
                 outcome = await self._registry.execute(
                     call, granted & self._allowed_tools()
                 )
@@ -116,6 +135,15 @@ class ToolLoop:
                     index,
                     call_ref,
                     outcome.status,
+                )
+                await record_event(
+                    "tool",
+                    outcome.status,
+                    round=index,
+                    name=call.name,
+                    arguments=call.arguments,
+                    duration_ms=round((monotonic() - call_started) * 1000),
+                    result_chars=len(outcome.content()),
                 )
                 history.append(
                     ModelMessage("tool", outcome.content(), tool_call_id=call.id)

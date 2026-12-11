@@ -20,6 +20,7 @@
         <button type="button" data-view="tasks"><span class="icon icon-memory" aria-hidden="true"></span> 任务</button>
         <button type="button" data-view="focus"><span class="icon icon-create" aria-hidden="true"></span> 聚焦</button>
         <button type="button" data-view="workshop"><span class="icon icon-memory" aria-hidden="true"></span> 工坊</button>
+        <button type="button" data-view="debug"><span class="icon icon-settings" aria-hidden="true"></span> 调试</button>
         <button type="button" data-view="settings"><span class="icon icon-settings" aria-hidden="true"></span> 设置</button>
       </nav>
       <div class="sidebar-rule"></div>
@@ -215,6 +216,34 @@
           </form>
           <div id="workshop-publications" class="records"></div>
         </section>
+      </section>
+
+      <section id="debug-view" class="tool-view debug-view" hidden aria-label="调试面板">
+        <p class="muted">只读调试面板：查看会话阶段、工具轨迹、模型用量、后台任务和记忆召回。展示与导出的内容都会先脱敏。</p>
+        <div class="debug-toolbar">
+          <label>会话 <select id="debug-thread"></select></label>
+          <button type="button" class="primary" id="debug-refresh">刷新</button>
+          <button type="button" class="link" id="debug-export">导出脱敏轨迹</button>
+          <span id="debug-retention" class="muted"></span>
+        </div>
+        <p id="debug-digest" class="muted"></p>
+        <div id="debug-summary" class="debug-cards"></div>
+        <h2>轮次轨迹</h2>
+        <div id="debug-turns" class="debug-turns"></div>
+        <h2>消息</h2>
+        <div id="debug-messages" class="records"></div>
+        <h2>后台任务</h2>
+        <div id="debug-tasks" class="records"></div>
+        <h2>长期记忆</h2>
+        <div id="debug-memory" class="records"></div>
+        <h2>反馈标注</h2>
+        <form id="debug-feedback-form" class="inline-form">
+          <label for="debug-feedback-note">先导出脱敏轨迹，再为这份样本添加标注</label>
+          <input id="debug-feedback-digest" maxlength="64" readonly aria-label="导出摘要" placeholder="导出后自动填入">
+          <textarea id="debug-feedback-note" rows="2" maxlength="1000" placeholder="例如：这条轨迹里的工具顺序符合预期" required></textarea>
+          <div><button class="primary" type="submit">保存反馈</button></div>
+        </form>
+        <div id="debug-feedback" class="records"></div>
       </section>
 
       <section id="settings-view" class="tool-view" hidden aria-label="设置">

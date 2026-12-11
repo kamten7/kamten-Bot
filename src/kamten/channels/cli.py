@@ -10,6 +10,11 @@ from pathlib import Path
 from kamten.application.bootstrap import build_conversation
 from kamten.application.conversation import Conversation, IncomingMessage, MemoryStore
 from kamten.channels.qq.runtime import QQSettings, load_qq_settings, run_qq
+from kamten.channels.web.debug import (
+    DebugView,
+    configured_export,
+    configured_retention,
+)
 from kamten.channels.web.history import WebHistory
 from kamten.channels.web.routes import WebPanel
 from kamten.channels.web.server import serve
@@ -27,6 +32,7 @@ from kamten.memory.journal import Journal, JournalMemory, maintain_idle
 from kamten.memory.search import MemorySearch
 from kamten.models.client import ModelError
 from kamten.models.routing import RoutedModel, configured_router
+from kamten.observability.trace import MemoryTrace, PostgresTrace
 from kamten.persona.energy import (
     MemoryEnergyStore,
     Persona,
@@ -105,6 +111,11 @@ async def run_configured(
         persona = Persona(load_persona(os.environ), energy_store)
         store = PostgresStore(pool) if pool is not None else MemoryStore()
         tasks = TaskStore(pool) if pool is not None else None
+        trace = (
+            (PostgresTrace(pool) if pool is not None else MemoryTrace())
+            if args.command in {"api", "web"}
+            else None
+        )
         focus = (
             Focus(int(os.getenv("KAMTEN_FOCUS_IDLE_SECONDS", "120")))
             if args.command in {"api", "web"}
@@ -121,14 +132,26 @@ async def run_configured(
             persona=persona,
             tasks=tasks,
             focus=focus,
+            trace=trace,
         )
         if args.command in {"api", "web"}:
             provider = configured_creator(os.environ)
             root = Path(os.getenv("KAMTEN_MEDIA_ROOT") or "media-data")
             archive = Archive(root)
             jobs = ImageJobs(archive, provider)
+            history = WebHistory(pool)
+            debug = DebugView(
+                history,
+                store,
+                tasks,
+                journal,
+                trace,
+                pool=pool,
+                retention_days=configured_retention(),
+                export_enabled=configured_export(),
+            )
             panel = WebPanel(
-                WebHistory(pool),
+                history,
                 store,
                 conversation,
                 persona,
@@ -144,6 +167,7 @@ async def run_configured(
                 offline_images=isinstance(provider, OfflineImageProvider),
                 tasks=tasks,
                 focus=focus,
+                debug=debug,
             )
             async with maintain_idle(journal):
                 await serve(panel, args.port, serve_assets=args.command == "web")

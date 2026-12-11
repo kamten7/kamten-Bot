@@ -162,6 +162,24 @@ MIGRATIONS = (
         id text PRIMARY KEY, account text NOT NULL, body text NOT NULL
     );
     """,
+    """
+    CREATE TABLE kamten_turn_trace (
+        seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        scope text NOT NULL, turn_id text NOT NULL, phase text NOT NULL, status text,
+        detail jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL
+    );
+    CREATE INDEX kamten_turn_trace_scope ON kamten_turn_trace(scope,seq DESC);
+    CREATE INDEX kamten_turn_trace_age ON kamten_turn_trace(created_at);
+    CREATE TABLE kamten_debug_exports (
+        digest text PRIMARY KEY, scope text NOT NULL, created_at timestamptz NOT NULL
+    );
+    CREATE INDEX kamten_debug_exports_scope ON kamten_debug_exports(scope,created_at DESC);
+    CREATE TABLE kamten_debug_feedback (
+        id text PRIMARY KEY, digest text NOT NULL, scope text NOT NULL,
+        note text NOT NULL, created_at timestamptz NOT NULL
+    );
+    CREATE INDEX kamten_debug_feedback_scope ON kamten_debug_feedback(scope,created_at DESC);
+    """,
 )
 
 

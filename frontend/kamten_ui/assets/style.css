@@ -143,3 +143,26 @@ progress::-moz-progress-bar { background: #839961; }
 .focus-options input[type="number"] { width: 6rem; }
 #workshop-report pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .demo-board { display: grid; gap: .6rem; margin-bottom: .85rem; padding: .8rem; background: #ecede0; border-radius: .4rem; }
+
+/* 调试面板使用独立的宽布局，只读展示脱敏后的轨迹。 */
+body.debug-mode .workspace { grid-template-columns: minmax(216px, 19%) minmax(0, 1fr); }
+body.debug-mode .context, body.debug-mode .context-toggle { display: none; }
+.debug-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin: 1rem 0; }
+.debug-toolbar label { display: flex; align-items: center; gap: .4rem; }
+.debug-toolbar select { min-width: 12rem; padding: .45rem .6rem; border: 1px solid #d6d5c8; border-radius: .5rem; background: #fffefa; }
+.debug-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .7rem; margin: 1rem 0 1.4rem; }
+.debug-card { display: grid; gap: .3rem; padding: .8rem 1rem; border: 1px solid #dedbcd; border-radius: .6rem; background: #fbf9f1; }
+.debug-card strong { font-size: 1.25rem; }
+.debug-turns { display: grid; gap: .7rem; margin-bottom: 1.4rem; }
+.debug-turn { padding: .7rem .9rem; border: 1px solid #dedbcd; border-radius: .6rem; background: #fffefa; }
+.debug-turn summary { cursor: pointer; }
+.debug-event { display: grid; grid-template-columns: 5.5rem 5rem minmax(0, 1fr) auto; gap: .6rem; padding: .35rem 0; border-top: 1px solid #eeede3; font-size: 12.5px; align-items: baseline; }
+.debug-phase { font-weight: 650; color: var(--moss); }
+.debug-status { color: var(--muted); }
+.debug-detail { overflow-wrap: anywhere; }
+.debug-time { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.debug-view h2 { margin: 1.4rem 0 .6rem; font-size: 1.05rem; }
+@media (max-width: 650px) {
+  .debug-event { grid-template-columns: 5rem minmax(0, 1fr); }
+  .debug-time { display: none; }
+}

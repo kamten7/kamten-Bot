@@ -3,7 +3,7 @@
 import asyncio
 import hashlib
 from contextlib import nullcontext
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from fastapi import (
     APIRouter,
@@ -38,6 +38,9 @@ from kamten.tasks.notices import NoticeStore
 from kamten.tasks.store import TaskStore
 from kamten.workshop.foreground import Foreground
 from kamten.workshop.runner import Runner
+
+if TYPE_CHECKING:
+    from kamten.channels.web.debug import DebugView
 
 
 def message_payload(message: Message) -> dict:
@@ -95,6 +98,7 @@ class WebPanel:
         focus: Focus | None = None,
         studio: Studio | None = None,
         runner: Runner | None = None,
+        debug: "DebugView | None" = None,
     ) -> None:
         """绑定已有组件，浏览器仅访问自身的会话范围。"""
         self.history, self.store, self.conversation = history, store, conversation
@@ -106,6 +110,7 @@ class WebPanel:
         self.focus = focus if focus is not None else Focus()
         self.studio = studio
         self.runner = runner
+        self.debug = debug
         self.foreground = Foreground(runner) if runner is not None else None
 
     def router(self) -> APIRouter:
@@ -281,6 +286,7 @@ class WebPanel:
             "offlineImages": self.offline_images,
             "tasks": self.tasks is not None,
             "workshop": self.runner is not None,
+            "debug": self.debug is not None,
         }
 
     async def state(self) -> dict:
