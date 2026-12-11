@@ -59,6 +59,28 @@ MIGRATIONS = (
         id text PRIMARY KEY, title text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
     );
     """,
+    """
+    CREATE TABLE kamten_tasks (
+        id text PRIMARY KEY, scope text NOT NULL, prompt text NOT NULL, kind text NOT NULL,
+        state text NOT NULL DEFAULT 'queued' CHECK (state IN
+            ('queued','running','done','failed','timeout','cancelled','interrupted')),
+        attempts int NOT NULL DEFAULT 0, max_attempts int NOT NULL,
+        timeout_seconds int NOT NULL, demo_delay int NOT NULL DEFAULT 0,
+        lease_token text, lease_until timestamptz, result text, detail text, request_key text,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        queued_at timestamptz NOT NULL DEFAULT now(), UNIQUE(scope,request_key),
+        CHECK ((state='running') = (lease_token IS NOT NULL AND lease_until IS NOT NULL))
+    );
+    CREATE INDEX kamten_tasks_queue ON kamten_tasks(queued_at,id) WHERE state='queued';
+    CREATE INDEX kamten_tasks_scope ON kamten_tasks(scope,created_at DESC);
+    CREATE TABLE kamten_task_events (
+        seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        task_id text NOT NULL REFERENCES kamten_tasks(id) ON DELETE CASCADE,
+        state text NOT NULL, attempt int NOT NULL, detail text,
+        created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX kamten_task_events_id ON kamten_task_events(task_id,seq);
+    """,
 )
 
 
