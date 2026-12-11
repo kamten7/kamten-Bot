@@ -50,6 +50,14 @@ def repository(raw: str) -> str:
     return name
 
 
+def poll_interval(value: str) -> int:
+    """在服务端没提供有效间隔时沿用保守默认值。"""
+    try:
+        return max(60, int(value))
+    except ValueError:
+        return 60
+
+
 class GitHub:
     """通过固定官方地址获取最多三页仓库活动。"""
 
@@ -84,7 +92,8 @@ class GitHub:
             try:
                 with opener.open(request, timeout=8) as response:
                     interval = max(
-                        interval, int(response.headers.get("X-Poll-Interval", "60"))
+                        interval,
+                        poll_interval(response.headers.get("X-Poll-Interval", "60")),
                     )
                     if page == 1:
                         latest = response.headers.get("ETag")
@@ -101,7 +110,7 @@ class GitHub:
                         return Poll(
                             (),
                             etag,
-                            max(60, int(exc.headers.get("X-Poll-Interval", "60"))),
+                            poll_interval(exc.headers.get("X-Poll-Interval", "60")),
                         )
                     raise SourceUnavailable(f"GitHub 返回 HTTP {exc.code}") from None
             except (URLError, OSError, ValueError) as exc:

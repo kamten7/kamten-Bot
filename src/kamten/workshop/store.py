@@ -99,6 +99,8 @@ class Workshop:
         trigger: Trigger,
         key: str | None = None,
         prompt: str | None = None,
+        *,
+        watched_repo: str | None = None,
     ) -> dict:
         """原子校验时段、授权与配额，相同触发请求返回原运行。"""
         if key is not None and not 1 <= len(key) <= 120:
@@ -133,6 +135,12 @@ class Workshop:
                 raise AdmissionDenied("当前会话未启用时段触发")
             if trigger is Trigger.EVENT and not settings.events:
                 raise AdmissionDenied("当前会话未启用事件触发")
+            if watched_repo is not None and not await db.fetchval(
+                "SELECT EXISTS(SELECT 1 FROM kamten_workshop_watch WHERE scope=$1 AND repo=$2)",
+                scope,
+                watched_repo,
+            ):
+                raise AdmissionDenied("该仓库监控已经停止")
             if not settings.allowed_at(now):
                 raise AdmissionDenied("当前处于工坊时段之外")
             if await self._busy(db, scope, now):

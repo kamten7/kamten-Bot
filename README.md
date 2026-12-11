@@ -69,6 +69,20 @@ Android 模式默认可直接运行离线控件。若要接入本机 Android 模
 
 QQ 白名单会话可用 `/task submit 内容`、`/task list`、`/task status 任务号` 和 `/task cancel 任务号`。发送后无法确认的通知可从任务详情核对，程序保留结果供查询。
 
+## 自主工坊
+
+工坊依赖 PostgreSQL 和独立 worker。从项目根目录启动 FastAPI，再在第二个 Python 终端激活同一环境并执行：
+
+    python -m kamten --config kamten.toml worker --concurrency 2
+
+前端仍在 frontend 目录执行 npm run dev，打开 http://127.0.0.1:5176/ 后选择「工坊」。勾选「启用工坊」并保存，再填写本次工作说明，点击「启动工坊」。运行完成后可查看阶段并下载报告。离线演示秒数大于零时会生成固定报告，设为零时使用 worker 的模型配置。
+
+每日调度按 UTC 小时处理。首尾相同表示全天，跨午夜窗口只触发一次。前台策略「暂停」会收回本次工作租约，在回复完成后重新派发。「继续，并合并发言记录」会照常回复聊天，并把收到的前台发言计入工坊报告。前台请求号和回复保留七天以支持重试。
+
+GitHub 和 QQ 空间都可以通过固定事件重放验证去重。真实 GitHub 轮询需在后端环境设置 KAMTEN_GITHUB_REPOS（逗号分隔的 owner/repository），服务要求鉴权时再设置 KAMTEN_GITHUB_TOKEN。启动后选择已授权仓库，点击「开始监控」。追赶范围由 GitHub 事件列表的保留窗口决定。
+
+QQ 空间发布使用模拟账号。在工坊中保存发布预览，核对正文后显式确认。勾选模拟首次失败，可以测试重试和稳定回执。
+
 ## 连接模型
 
 在本地 `kamten.toml` 末尾填写 OpenAI 兼容服务的连接信息，启动后端时会读取该配置。

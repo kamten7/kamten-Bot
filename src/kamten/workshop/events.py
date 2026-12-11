@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 import asyncpg
 
 from kamten.application.conversation import new_id
+from kamten.storage.postgres import lock_session
 from kamten.workshop.github import Event, GitHub, SourceUnavailable, repository
 from kamten.workshop.policy import AdmissionDenied, Trigger
 from kamten.workshop.runner import Runner
@@ -45,11 +46,13 @@ class Events:
 
     async def unwatch(self, scope: str, repo: str) -> None:
         """停止此会话的轮询，保留已经接收的通知。"""
-        await self.pool.execute(
-            "DELETE FROM kamten_workshop_watch WHERE scope=$1 AND repo=$2",
-            scope,
-            repository(repo),
-        )
+        async with self.pool.acquire() as db, db.transaction():
+            await lock_session(db, scope)
+            await db.execute(
+                "DELETE FROM kamten_workshop_watch WHERE scope=$1 AND repo=$2",
+                scope,
+                repository(repo),
+            )
 
     async def _insert(
         self, db: asyncpg.Connection, scope: str, source: str, target: str, event: Event
@@ -182,7 +185,11 @@ class Events:
             body = settings.prompt[:1600] + "\n事件 · " + row["summary"]
             try:
                 run = await self.runner.workshop.admit(
-                    row["scope"], Trigger.EVENT, key, body
+                    row["scope"],
+                    Trigger.EVENT,
+                    key,
+                    body,
+                    watched_repo=row["target"] if row["source"] == "github" else None,
                 )
             except AdmissionDenied:
                 continue
