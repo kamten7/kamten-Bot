@@ -76,6 +76,11 @@ async function syncThreads() {
 function drawEnergy(energy) {
     $("energy-label").textContent = "精力 · " + (energy?.label || "暂无对话");
     $("energy").value = energy?.percent || 0;
+    // 信号表的格数跟随精力，低耗时只剩两三格。
+    const level = Math.round((energy?.percent || 0) / 100 * 12);
+    document.querySelectorAll(".meter i").forEach((bar, index) => {
+        bar.classList.toggle("on", index < level);
+    });
 }
 
 function drawReferences() {
@@ -87,14 +92,11 @@ function drawReferences() {
 function row(role, value, waiting = false) {
     const item = document.createElement("article");
     item.className = "message " + (role === "user" ? "user" : "assistant") + (waiting ? " waiting" : "");
-    if (role !== "user") {
-        const avatar = textNode("div", state.config?.name?.slice(0, 1) || "K", "avatar");
-        avatar.setAttribute("aria-hidden", "true");
-        item.append(avatar);
-    }
     const body = document.createElement("div");
     body.className = "message-body";
-    body.append(textNode("div", value, "bubble"));
+    // 字幕式的说话人标签：用户固定为「你」，助手取当前角色名。
+    const who = role === "user" ? "你" : (state.config?.name || "KAMTEN");
+    body.append(textNode("div", who, "who"), textNode("div", value, "bubble"));
     item.append(body);
     return item;
 }
