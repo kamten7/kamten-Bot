@@ -38,6 +38,27 @@ kamten-Bot 是一款以知性姐姐为角色的异步 AI 聊天搭子。项目�
 
 如需单进程运行网页，可执行 `python -m kamten --config kamten.toml web`，再打开 `http://127.0.0.1:8765/`。
 
+## 聚焦工作台
+
+启动前后端后，在左侧打开「聚焦」。选择一个模式并点「进入」。
+
+- 创作项目可新建、恢复项目、带入当前会话最近一条用户消息、上传角色参考图和生成作品。
+- 浏览器演示和 Android 离线演示可按「标记条目 → 确认标记 → 保存宏 → 复位 → 回放宏」操作，也可查看快照。
+- 相机与视频帧需要用户主动开启相机，或手动选择两到三张测试图片或一段本地视频。退出模式会撤销本次授权并结束相机预览。
+- 聚焦页会显示剩余时间、当前工具和退出摘要。默认空闲 120 秒，可在启动后端的终端设置 KAMTEN_FOCUS_IDLE_SECONDS 缩短联调等待。
+
+Android 模式默认可直接运行离线控件。若要接入本机 Android 模拟器，在 Android Studio 启动一个模拟器，从项目根目录执行下面的 PowerShell 命令。若 SDK 不在默认目录，可为构建脚本传入 -Sdk 路径，并设置对应的 adb 路径。
+
+    .\android-demo\build.ps1
+    $adb = Join-Path $env:USERPROFILE 'AppData/Local/Android/Sdk/platform-tools/adb.exe'
+    & $adb devices
+    & $adb -s emulator-5554 install -r .\android-demo\build\kamten-focus-demo.apk
+    $env:KAMTEN_FOCUS_ADB = $adb
+    $env:KAMTEN_FOCUS_EMULATOR = 'emulator-5554'
+    python -m kamten --config kamten.toml api
+
+进入「Android 演示」后点「连接本机模拟器」。设备编号以 adb devices 的输出为准。若用 PyCharm 启动后端，将上述两个环境变量填到后端运行配置。
+
 ## 后台任务
 
 后台任务使用同一 PostgreSQL，并由单独进程执行。先用本地存储配置启动执行器，再打开网页提交任务。

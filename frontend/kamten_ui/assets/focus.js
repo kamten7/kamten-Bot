@@ -5,6 +5,7 @@ const modeNames = { creative: "创作项目", browser: "浏览器演示", androi
 const reasons = { exited: "手动退出", timeout: "空闲超时", switched: "切换模式" };
 const demoLabels = { ready: "待标记", selected: "已标记", done: "已确认" };
 
+// 绑定聚焦面板的会话状态和交互事件。
 export function bindFocus({ api, base, obtainThread, getThread, show, safely, textNode }) {
     const el = (id) => document.getElementById(id);
     let current = null;
@@ -13,21 +14,25 @@ export function bindFocus({ api, base, obtainThread, getThread, show, safely, te
     let steps = [];
     let screenshotUrl = null;
 
+    // 操作只能引用面板当前显示的会话和授权。
     function context() {
         const thread = getThread();
         if (!thread || thread.id !== threadId || !current?.token) throw Error("请先进入聚焦模式。");
         return { origin: base(thread) + "/focus", ticket: current.token };
     }
 
+    // 将授权随请求发送，实际权限仍由后端复核。
     function action(path, options = {}) {
         const { origin, ticket } = context();
         return api(origin + path, { ...options, headers: { ...options.headers, "X-Kamten-Focus": ticket } });
     }
 
+    // 将显式的状态变更编码为 JSON 请求。
     function json(value) {
         return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) };
     }
 
+    // 快照被替换或隐藏时释放对象 URL。
     function releasePreview() {
         if (screenshotUrl) URL.revokeObjectURL(screenshotUrl);
         screenshotUrl = null;
@@ -35,6 +40,7 @@ export function bindFocus({ api, base, obtainThread, getThread, show, safely, te
         el("focus-screenshot").hidden = true;
     }
 
+    // 模式或会话换代后清空工作区域的临时状态。
     function draw(snapshot, id) {
         const changed = threadId !== id || current?.token !== snapshot?.token;
         current = snapshot;
@@ -67,6 +73,7 @@ export function bindFocus({ api, base, obtainThread, getThread, show, safely, te
         return changed;
     }
 
+    // 按后端返回的控件树绘制可访问按钮和回放记录。
     function renderDemo(view) {
         steps = view.steps;
         el("focus-android-connect").hidden = !view.connectable || view.native;
@@ -87,6 +94,7 @@ export function bindFocus({ api, base, obtainThread, getThread, show, safely, te
         el("focus-demo-steps").textContent = steps.length ? JSON.stringify(steps, null, 2) : "";
     }
 
+    // 读取选中的项目及其角色参考图。
     async function openProject(id) {
         const project = await action("/projects/" + encodeURIComponent(id));
         projectId = project.id;
@@ -101,6 +109,7 @@ export function bindFocus({ api, base, obtainThread, getThread, show, safely, te
         else image.removeAttribute("src");
     }
 
+    // 更新当前会话的项目下拉选项。
     async function loadProjects() {
         const items = await action("/projects");
         const select = el("focus-projects");
@@ -108,6 +117,7 @@ export function bindFocus({ api, base, obtainThread, getThread, show, safely, te
         select.value = projectId || "";
     }
 
+    // 状态轮询只显示进度和超时，不重复执行动作。
     async function refresh() {
         const thread = getThread();
         if (!thread) { draw(null, null); return; }
@@ -119,6 +129,7 @@ export function bindFocus({ api, base, obtainThread, getThread, show, safely, te
         }
     }
 
+    // 将操作异常交给工作台统一提示。
     function click(id, run) {
         el(id).addEventListener("click", safely(run));
     }
@@ -181,6 +192,7 @@ export function bindFocus({ api, base, obtainThread, getThread, show, safely, te
         } finally { button.disabled = false; }
     });
 
+    // 宏记录按浏览器会话、对话和演示模式保存。
     function macroKey() { return "kamten.focus.macro." + threadId + "." + current.mode; }
 
     click("focus-macro-save", async () => {

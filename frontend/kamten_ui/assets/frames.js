@@ -7,14 +7,16 @@ export function bindFrames({ el, api, context, safely, json }) {
     let version = 0;
     let busy = false;
 
+    // 撤销指定采集授权，防止迟到请求撤销下一次授权。
     function revoke(ticket) {
         return api(ticket.origin + "/frames/consent", {
-            ...json({ enabled: false }),
+            ...json({ enabled: false, capture: ticket.capture }),
             headers: { "Content-Type": "application/json", "X-Kamten-Focus": ticket.ticket },
             keepalive: true,
         });
     }
 
+    // 停止设备轨道，并清除用户选择的附件和分析结果。
     function stop() {
         version += 1;
         stream?.getTracks().forEach((track) => track.stop());
@@ -29,6 +31,7 @@ export function bindFrames({ el, api, context, safely, json }) {
         permit = null;
     }
 
+    // 用当前聚焦编号申请新采集许可，防止页面切换时遗留授权。
     async function allow() {
         const turn = version;
         const ticket = context();
@@ -37,13 +40,14 @@ export function bindFrames({ el, api, context, safely, json }) {
             headers: { "Content-Type": "application/json", "X-Kamten-Focus": ticket.ticket },
         });
         if (version !== turn) {
-            void revoke(ticket).catch(() => {});
+            void revoke({ ...ticket, capture: authorization.capture }).catch(() => {});
             throw Error("聚焦输入已撤销。");
         }
         permit = { ...ticket, capture: authorization.capture };
         return permit;
     }
 
+    // 只提交用户主动选择的帧，回显前再次确认前端授权。
     async function upload(files, ticket) {
         if (permit !== ticket) throw Error("聚焦输入已撤销。");
         const form = new FormData();
@@ -57,6 +61,7 @@ export function bindFrames({ el, api, context, safely, json }) {
         result.textContent = "已处理 " + report.frames.length + " 帧，有 " + report.distinct + " 帧内容不同 · " + sizes;
     }
 
+    // 缩小视频画面并编码为 JPEG，限制上传体积。
     function frame(video) {
         if (!video.videoWidth) throw Error("视频还没有可读取的画面。");
         const canvas = document.createElement("canvas");
@@ -69,6 +74,7 @@ export function bindFrames({ el, api, context, safely, json }) {
         });
     }
 
+    // 使用媒体事件确认帧已就绪，读不到帧时返回提示。
     function ready(video, event, trigger) {
         return new Promise((accept, reject) => {
             function finish(success) {
@@ -87,6 +93,7 @@ export function bindFrames({ el, api, context, safely, json }) {
         });
     }
 
+    // 序列化采集操作，避免多次点击同时占用设备。
     function click(id, handler) {
         el(id).addEventListener("click", safely(async () => {
             if (busy) return;

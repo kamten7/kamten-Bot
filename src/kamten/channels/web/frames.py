@@ -4,7 +4,7 @@ from typing import Annotated
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Header, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from kamten.channels.web.creative import Ticket
 from kamten.channels.web.routes import WebPanel, photo, require_browser_write
@@ -16,6 +16,8 @@ class Consent(BaseModel):
 
     # 本次聚焦中是否允许上传帧。
     enabled: bool
+    # 撤销指定的采集授权，防止迟到的撤销影响下一次授权。
+    capture: Annotated[str, Field(max_length=64)] | None = None
 
 
 def frame_router(panel: WebPanel) -> APIRouter:
@@ -30,6 +32,12 @@ def frame_router(panel: WebPanel) -> APIRouter:
         """每次允许时签发新编号，撤销后拒绝旧编号。"""
         thread = await panel._thread(thread_id)
         run = panel.focus.require(thread.scope, x_kamten_focus, Mode.CAMERA)
+        if (
+            not choice.enabled
+            and choice.capture
+            and choice.capture != run.data.get("capture")
+        ):
+            return {"capture": None}
         run.data.pop("capture", None)
         run.data.pop("frames", None)
         ticket = uuid4().hex if choice.enabled else None

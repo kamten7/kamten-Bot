@@ -23,6 +23,15 @@ class Mode(StrEnum):
     CAMERA = "camera"
 
 
+COMMON_TOOLS = frozenset({"focus_status", "focus_context"})
+MODE_TOOLS = {
+    Mode.CREATIVE: COMMON_TOOLS | {"focus_project"},
+    Mode.BROWSER: COMMON_TOOLS | {"focus_controls"},
+    Mode.ANDROID: COMMON_TOOLS | {"focus_controls"},
+    Mode.CAMERA: COMMON_TOOLS | {"focus_frames"},
+}
+
+
 class FocusDenied(ValueError):
     """当前会话的聚焦授权已失效或与动作不符。"""
 
@@ -92,7 +101,7 @@ class Focus:
         return {
             "mode": run.mode.value if run else None,
             "token": run.token if run else None,
-            "tools": ["focus_status", "focus_context"] if run else [],
+            "tools": sorted(MODE_TOOLS[run.mode]) if run else [],
             "idle_seconds": self.idle_seconds,
             "expires_in": max(0, round(run.deadline - self._clock(), 1))
             if run

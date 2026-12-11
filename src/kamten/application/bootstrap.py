@@ -9,8 +9,8 @@ from kamten.application.conversation import (
     ConversationStore,
     MemoryStore,
 )
-from kamten.focus.modes import Focus
-from kamten.focus.tools import TOOL_NAMES, focus_tools
+from kamten.focus.modes import MODE_TOOLS, Focus
+from kamten.focus.tools import focus_tools
 from kamten.models.offline import OfflineModel
 from kamten.models.routing import ChatProvider
 from kamten.tasks.commands import delegation_tools
@@ -34,11 +34,13 @@ def build_conversation(
     """
     shared = delegation_tools(tasks) if tasks is not None else ()
     scoped = focus_tools(focus) if focus is not None else ()
-    names = frozenset({"count_text", "current_time", *(tool.name for tool in shared)})
+    basics = frozenset({"count_text", "current_time"})
+    names = basics | {tool.name for tool in shared}
 
     def allowed() -> frozenset[str]:
         """只在本轮授权仍有效时增加聚焦工具。"""
-        return names | TOOL_NAMES if focus is not None and focus.current() else names
+        run = focus.current() if focus is not None else None
+        return (basics | MODE_TOOLS[run.mode]) if run is not None else names
 
     tools = ToolLoop(
         model or OfflineModel(),

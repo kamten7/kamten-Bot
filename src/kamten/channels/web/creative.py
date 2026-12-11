@@ -66,9 +66,9 @@ def creative_router(panel: WebPanel, studio: Studio) -> APIRouter:
         result = await asyncio.to_thread(
             studio.create, scope, draft.title, draft.prompt
         )
-        panel.focus.require(scope, x_kamten_focus, Mode.CREATIVE).record(
-            "创建项目 · " + result["title"]
-        )
+        run = panel.focus.require(scope, x_kamten_focus, Mode.CREATIVE)
+        run.data["project"] = {"id": result["id"], "title": result["title"]}
+        run.record("创建项目 · " + result["title"])
         return result
 
     @router.get("/prompt")
@@ -87,6 +87,8 @@ def creative_router(panel: WebPanel, studio: Studio) -> APIRouter:
         scope = await scope_for(thread_id, x_kamten_focus)
         result = await find(scope, project_id)
         result["assets"] = await asyncio.to_thread(studio.assets, scope, project_id)
+        run = panel.focus.require(scope, x_kamten_focus, Mode.CREATIVE)
+        run.data["project"] = {"id": result["id"], "title": result["title"]}
         if result["job_id"]:
             result["image_url"] = f"/api/threads/{thread_id}/images/{result['job_id']}"
         return result
