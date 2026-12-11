@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import json
 import logging
 import math
 import os
@@ -289,6 +290,9 @@ def main(argv: list[str] | None = None) -> int:
     register_tasks(commands)
     worker = commands.add_parser("worker", help="执行持久化后台任务")
     worker.add_argument("--concurrency", type=int, default=2)
+    release = commands.add_parser("release", help="演示受控候选变更")
+    release_actions = release.add_subparsers(dest="release_action", required=True)
+    release_actions.add_parser("demo", help="运行正常和失败候选演示")
     memory = commands.add_parser("memory", help="管理持久记忆")
     actions = memory.add_subparsers(dest="memory_action", required=True)
     note = actions.add_parser("note", help="保存一条会话笔记")
@@ -329,6 +333,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "task":
             asyncio.run(run_tasks(args, settings.database_url, settings.session))
+            return 0
+        if args.command == "release":
+            from kamten.release.demo import run_demo
+
+            print("正常候选应通过验证，失败候选应被测试拒绝，随后都回滚到基线。")
+            print(json.dumps(run_demo(), ensure_ascii=False, indent=2))
             return 0
         if args.command == "worker":
             asyncio.run(run_worker(settings, model, args.concurrency))
