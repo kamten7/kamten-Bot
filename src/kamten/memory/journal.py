@@ -68,6 +68,17 @@ class Journal:
             "SELECT token FROM kamten_memory_versions WHERE subject=$1", subject
         )
 
+    async def acquaintance(self, subject: str) -> tuple[int, datetime | None]:
+        """返回主体的记忆条数和最早一条的时间，用于判断关系阶段。"""
+        row = await self.pool.fetchrow(
+            """
+            SELECT count(*) AS total, min(created_at) AS first
+            FROM kamten_memories WHERE subject=$1
+            """,
+            subject,
+        )
+        return row["total"], row["first"]
+
     async def add_note(self, scope: str, subject: str, text: str) -> None:
         """为主体写入一条笔记，并记录来自哪次会话。
 

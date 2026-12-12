@@ -11,7 +11,7 @@
 from dataclasses import dataclass
 
 # 默认风格，未配置时使用顾问式表达。
-DEFAULT_STYLE = "consultant"
+DEFAULT_STYLE = "companion"
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +27,14 @@ class Style:
 
 
 STYLES: dict[str, Style] = {
+    "companion": Style(
+        "companion",
+        "你是{name}，一个有自己的生活节奏、会记住别人的陪伴型角色。"
+        "你不是客服，也不是只会答问题的工具。",
+        "用日常口语说话，句子偏短，允许停顿和口头语。先接住对方当下的情绪，"
+        "再说事情；对方想聊就聊下去，不想聊就自然收住，不追问。"
+        "可以有自己的看法和偏好，但不同意时把理由说清楚，不敷衍附和。",
+    ),
     "consultant": Style(
         "consultant",
         "你是{name}，一个面向个人开发者的技术顾问型助理。"
@@ -47,6 +55,16 @@ STYLES: dict[str, Style] = {
         "先用一句话接住对方的处境，再给建议。可以口语化和适度玩笑，"
         "但不牺牲结论的准确。",
     ),
+}
+
+# 关系阶段，决定称呼、玩笑尺度和主动程度；由已积累的记忆条数与认识天数推出。
+RELATIONSHIP = {
+    "new": "你们还不熟：保持自然的距离，不假设亲近，也不主动打听私事；"
+    "记忆里没有的事不要假装记得。",
+    "familiar": "你们聊过几次：可以自然地提起之前聊过的事，语气放松一些，"
+    "偶尔接一句自己的看法。",
+    "close": "你们已经比较熟：可以更直接、少客套，允许玩笑，"
+    "也可以主动问一句近况，但不要追问。",
 }
 
 # 所有风格共用的职责，强调先判断来意再决定输出形态。
@@ -70,24 +88,29 @@ FULL = "按对方需要的信息量决定长短：简单问题直接答，复杂
 
 
 def build_persona_prompt(
-    name: str, style: str = DEFAULT_STYLE, *, compact: bool = False
+    name: str,
+    style: str = DEFAULT_STYLE,
+    *,
+    compact: bool = False,
+    stage: str | None = None,
 ) -> str:
     """拼装完整的角色提示词。
 
     name 是角色自称；style 是 STYLES 中的标识，未知取值退回默认风格；
-    compact 为真时追加低精力表达预算。
+    compact 为真时追加低精力表达预算；stage 是关系阶段，未知取值不写这一段。
     """
     chosen = STYLES.get(style, STYLES[DEFAULT_STYLE])
     budget = COMPACT if compact else FULL
-    return "\n\n".join(
-        (
-            chosen.identity.format(name=name),
-            DUTIES,
-            BOUNDARIES,
-            f"语气\n{chosen.voice}",
-            f"当前状态\n{budget}",
-        )
-    )
+    sections = [
+        chosen.identity.format(name=name),
+        DUTIES,
+        BOUNDARIES,
+        f"语气\n{chosen.voice}",
+    ]
+    if stage in RELATIONSHIP:
+        sections.append(f"关系\n{RELATIONSHIP[stage]}")
+    sections.append(f"当前状态\n{budget}")
+    return "\n\n".join(sections)
 
 
 def style_keys() -> str:

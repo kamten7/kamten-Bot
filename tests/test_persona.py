@@ -18,6 +18,7 @@ from kamten.persona.energy import (
     load_persona,
 )
 from kamten.persona.prompt import STYLES, build_persona_prompt
+from kamten.persona.relationship import stage_for
 
 
 class EnergyTests(unittest.IsolatedAsyncioTestCase):
@@ -47,7 +48,7 @@ class EnergyTests(unittest.IsolatedAsyncioTestCase):
         options = load_persona({})
         self.assertFalse(options.proactive)
         self.assertEqual(options.followup_seconds, 0)
-        self.assertEqual(options.style, "consultant")
+        self.assertEqual(options.style, "companion")
         with self.assertRaisesRegex(ValueError, "KAMTEN_FOLLOWUP_SECONDS"):
             load_persona({"KAMTEN_FOLLOWUP_SECONDS": "-1"})
 
@@ -62,13 +63,14 @@ class EnergyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("Kamten", text)
         self.assertEqual(len(set(prompts.values())), len(prompts))
         self.assertNotEqual(prompts["consultant"], prompts["crisp"])
+        self.assertIn("陪伴型", prompts["companion"])
         self.assertIn("技术顾问", prompts["consultant"])
         self.assertIn("执行型", prompts["crisp"])
         self.assertIn("同伴", prompts["warm"])
 
     def test_unknown_style_falls_back_and_config_is_checked(self):
         """验证未知风格按默认处理，环境配置里的非法取值直接报错。"""
-        self.assertIn("技术顾问", build_persona_prompt("Kamten", "unknown"))
+        self.assertIn("陪伴型", build_persona_prompt("Kamten", "unknown"))
         with self.assertRaisesRegex(ValueError, "KAMTEN_PERSONA_STYLE"):
             load_persona({"KAMTEN_PERSONA_STYLE": "funny"})
         options = load_persona({"KAMTEN_PERSONA_STYLE": "Crisp"})
@@ -82,6 +84,36 @@ class EnergyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("不能省略", compact)
         self.assertNotIn("不主动开启新话题", full)
         self.assertIn("完整推理", full)
+
+    def test_relationship_stage_from_memories_and_days(self):
+        """验证关系阶段由记忆条数和认识天数决定。"""
+        now = datetime(2026, 1, 20, tzinfo=UTC)
+        self.assertEqual(stage_for(0, None, now), "new")
+        self.assertEqual(stage_for(2, now - timedelta(days=30), now), "new")
+        self.assertEqual(stage_for(5, now - timedelta(days=2), now), "familiar")
+        self.assertEqual(stage_for(12, now - timedelta(days=30), now), "close")
+        self.assertEqual(stage_for(12, now - timedelta(days=1), now), "familiar")
+
+    async def test_hint_includes_relationship_stage(self):
+        """验证关系阶段写进提示词，越熟越少客套。"""
+
+        class Close:
+            """固定返回熟人阶段。"""
+
+            async def stage(self, subject):
+                """返回 close。"""
+                return "close"
+
+        clock = [datetime(2026, 1, 1, 14, tzinfo=UTC)]
+        agent = Persona(
+            PersonaOptions("Kamten"),
+            MemoryEnergyStore(),
+            relationship=Close(),
+            now=lambda: clock[0],
+        )
+        hint = await agent.hint("one")
+        self.assertIn("关系", hint)
+        self.assertIn("比较熟", hint)
 
     async def test_hint_reaches_the_model_as_system_message(self):
         """验证会话把风格提示词作为系统消息注入，而不是拼进用户文本。"""

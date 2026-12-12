@@ -8,12 +8,14 @@ from typing import Protocol
 
 import asyncpg
 
+from kamten.persona.clock import local_now
 from kamten.persona.prompt import (
     DEFAULT_STYLE,
     STYLES,
     build_persona_prompt,
     style_keys,
 )
+from kamten.persona.relationship import NewRelationship, Relationship
 
 LOGGER = logging.getLogger(__name__)
 
@@ -121,11 +123,6 @@ class PostgresEnergyStore:
         )
 
 
-def local_now() -> datetime:
-    """返回带时区的本地时间，用于确定静默时段。"""
-    return datetime.now().astimezone()
-
-
 class Persona:
     """根据作息、交互消耗与恢复速度计算接话和表达策略。"""
 
@@ -134,11 +131,13 @@ class Persona:
         options: PersonaOptions,
         store: EnergyStore,
         *,
+        relationship: Relationship | None = None,
         now: Callable[[], datetime] = local_now,
     ) -> None:
-        """绑定角色设置、精力存储和可替换时钟。"""
+        """绑定角色设置、精力存储、关系阶段来源和可替换时钟。"""
         self.options = options
         self._store = store
+        self._relationship = relationship or NewRelationship()
         self._now = now
 
     def _resting(self, now: datetime) -> bool:
@@ -168,14 +167,16 @@ class Persona:
     async def hint(self, subject: str) -> str:
         """返回本轮完整的角色提示词，低精力或静默时只压缩篇幅。
 
-        身份、职责、边界和语气集中在 persona.prompt 中生成，这里只负责按作息和
-        精力选择表达预算，避免人格描述散落在多处后互相不一致。
+        身份、职责、边界和语气集中在 persona.prompt 中生成，关系阶段由
+        relationship 按记忆积累给出，这里只负责合并表达预算，避免人格描述散落
+        在多处后互相不一致。
         """
         now = self._now()
         state = await self._state(subject, now)
         compact = self._resting(now) or state.charge < 0.45
+        stage = await self._relationship.stage(subject)
         return build_persona_prompt(
-            self.options.name, self.options.style, compact=compact
+            self.options.name, self.options.style, compact=compact, stage=stage
         )
 
     async def replied(self, subject: str, proactive: bool) -> None:

@@ -42,6 +42,7 @@ from kamten.persona.energy import (
     PostgresEnergyStore,
     load_persona,
 )
+from kamten.persona.relationship import JournalRelationship
 from kamten.storage.cache import open_cache
 from kamten.tasks.commands import register_tasks, run_tasks
 from kamten.tasks.store import TaskStore
@@ -140,7 +141,12 @@ async def run_configured(
         energy_store = (
             PostgresEnergyStore(pool) if pool is not None else MemoryEnergyStore()
         )
-        persona = Persona(load_persona(os.environ), energy_store)
+        # 关系阶段靠已保存的记忆推算，没有数据库时按刚认识处理。
+        persona = Persona(
+            load_persona(os.environ),
+            energy_store,
+            relationship=JournalRelationship(journal) if journal is not None else None,
+        )
         store = PostgresStore(pool) if pool is not None else MemoryStore()
         tasks = TaskStore(pool) if pool is not None else None
         trace = (
