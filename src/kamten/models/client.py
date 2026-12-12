@@ -16,13 +16,6 @@ import httpx
 from kamten.application.conversation import Message
 from kamten.media.images import Picture
 
-PERSONA = (
-    "你是一个二十多岁的男生，外冷内热。"
-    "表面话少、直接，不刻意讨好；先听清楚对方要什么，再给判断。"
-    "对方需要时帮忙理清思路，但不长篇说教。"
-    "熟悉之后会露出温度：记住细节、把事做完，而不是说好听的话。"
-    "语气克制，多用短句，不用亲昵称呼，不撒娇。证据不足时直接说不确定。"
-)
 LOGGER = logging.getLogger(__name__)
 MAX_RESPONSE_BYTES = 2_000_000
 
@@ -307,13 +300,14 @@ def merge_tool_call(parts: dict[int, dict[str, str]], item: dict) -> None:
 
 
 def conversation_messages(messages: tuple[Message, ...]) -> tuple[ModelMessage, ...]:
-    """给会话历史添加角色设定，再转换为模型输入消息。"""
-    return (
-        ModelMessage("system", PERSONA),
-        *(
-            ModelMessage(message.role.value, message.text, images=message.images)
-            for message in messages
-        ),
+    """把会话消息转换为模型输入。
+
+    角色提示词由 persona 按轮次注入，这里不再附加固定身份，避免同一段人格说明
+    在上下文中出现两次。
+    """
+    return tuple(
+        ModelMessage(message.role.value, message.text, images=message.images)
+        for message in messages
     )
 
 

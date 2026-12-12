@@ -4,6 +4,11 @@ import asyncio
 import unittest
 from datetime import UTC, datetime, timedelta
 
+from kamten.application.conversation import (
+    Conversation,
+    IncomingMessage,
+    MemoryStore,
+)
 from kamten.channels.qq.followup import FollowUps
 from kamten.channels.qq.onebot import Event, Target
 from kamten.persona.energy import (
@@ -12,6 +17,7 @@ from kamten.persona.energy import (
     PersonaOptions,
     load_persona,
 )
+from kamten.persona.prompt import STYLES, build_persona_prompt
 
 
 class EnergyTests(unittest.IsolatedAsyncioTestCase):
@@ -32,15 +38,76 @@ class EnergyTests(unittest.IsolatedAsyncioTestCase):
         clock[0] = clock[0].replace(hour=23)
         self.assertFalse(await agent.permits_group("one", "大家怎么看？"))
         self.assertFalse(await agent.permits_followup("one"))
-        self.assertIn("简短", await agent.hint("one"))
+        hint = await agent.hint("one")
+        self.assertIn("只保留结论和必要步骤", hint)
+        self.assertIn("不主动开启新话题", hint)
 
     def test_optional_behavior_is_disabled_default(self):
         """验证默认不主动接话或追问，且拒绝非法等待时间。"""
         options = load_persona({})
         self.assertFalse(options.proactive)
         self.assertEqual(options.followup_seconds, 0)
+        self.assertEqual(options.style, "consultant")
         with self.assertRaisesRegex(ValueError, "KAMTEN_FOLLOWUP_SECONDS"):
             load_persona({"KAMTEN_FOLLOWUP_SECONDS": "-1"})
+
+    def test_style_presets_share_duties_and_boundaries(self):
+        """验证风格只影响身份与语气，职责和边界对所有风格一致。"""
+        prompts = {key: build_persona_prompt("Kamten", key) for key in sorted(STYLES)}
+        for key, text in prompts.items():
+            with self.subTest(style=key):
+                self.assertIn("职责", text)
+                self.assertIn("边界", text)
+                self.assertIn("current_time", text)
+                self.assertIn("Kamten", text)
+        self.assertEqual(len(set(prompts.values())), len(prompts))
+        self.assertNotEqual(prompts["consultant"], prompts["crisp"])
+        self.assertIn("技术顾问", prompts["consultant"])
+        self.assertIn("执行型", prompts["crisp"])
+        self.assertIn("同伴", prompts["warm"])
+
+    def test_unknown_style_falls_back_and_config_is_checked(self):
+        """验证未知风格按默认处理，环境配置里的非法取值直接报错。"""
+        self.assertIn("技术顾问", build_persona_prompt("Kamten", "unknown"))
+        with self.assertRaisesRegex(ValueError, "KAMTEN_PERSONA_STYLE"):
+            load_persona({"KAMTEN_PERSONA_STYLE": "funny"})
+        options = load_persona({"KAMTEN_PERSONA_STYLE": "Crisp"})
+        self.assertEqual(options.style, "crisp")
+
+    def test_energy_only_shortens_words_not_reliability(self):
+        """验证低精力只压缩篇幅，结论和下一步的要求仍然保留。"""
+        compact = build_persona_prompt("Kamten", "consultant", compact=True)
+        full = build_persona_prompt("Kamten", "consultant", compact=False)
+        self.assertIn("不主动开启新话题", compact)
+        self.assertIn("不能省略", compact)
+        self.assertNotIn("不主动开启新话题", full)
+        self.assertIn("完整推理", full)
+
+    async def test_hint_reaches_the_model_as_system_message(self):
+        """验证会话把风格提示词作为系统消息注入，而不是拼进用户文本。"""
+        seen = []
+
+        class Recording:
+            """记录模型收到的完整上下文。"""
+
+            async def respond(self, messages):
+                """保存消息角色和内容后返回固定回复。"""
+                seen.append([(item.role, item.text) for item in messages])
+                return "好的"
+
+        clock = [datetime(2026, 1, 1, 14, tzinfo=UTC)]
+        persona = Persona(
+            PersonaOptions("Kamten", False, 0, "crisp"),
+            MemoryEnergyStore(),
+            now=lambda: clock[0],
+        )
+        conversation = Conversation(Recording(), MemoryStore(), persona=persona)
+        await conversation.reply(IncomingMessage("s", "帮我看个问题"))
+        roles = [role for role, _ in seen[0]]
+        self.assertEqual(roles[0], "system")
+        self.assertIn("职责", seen[0][0][1])
+        self.assertIn("执行型", seen[0][0][1])
+        self.assertEqual(seen[0][-1], ("user", "帮我看个问题"))
 
     async def test_new_input_cancels_followup_and_no_repeat(self):
         """验证同一私聊的旧追问被取消，当前消息至多追问一次。"""

@@ -1,6 +1,6 @@
 # kamten-Bot
 
-kamten-Bot 是一款以话少、外冷内热的男生为角色的异步 AI 聊天搭子。项目围绕随作息变化的精力、结合语义与关键词的双池长效记忆，以及多模态视觉感知展开。
+kamten-Bot 是一个面向个人开发者的顾问型 AI 助理。项目围绕随作息变化的精力、结合语义与关键词的双池长效记忆，以及多模态视觉感知展开。
 
 支持离线会话，也可以连接 OpenAI 兼容模型。离线会话使用固定的模拟回复。
 
@@ -175,6 +175,21 @@ QQ 空间发布使用模拟账号。在工坊中保存发布预览，核对正�
 对应的环境变量 `KAMTEN_MODEL`、`KAMTEN_BASE_URL` 和 `KAMTEN_API_KEY` 可以逐项覆盖文件设置。如需备用服务，可设置 `KAMTEN_FALLBACK_MODEL`、`KAMTEN_FALLBACK_BASE_URL` 和 `KAMTEN_FALLBACK_API_KEY`。
 
 `kamten doctor` 检查配置格式。发起一轮聊天可以验证与模型服务的连接及鉴权。
+
+## 角色风格
+
+角色的提示词由 `src/kamten/persona/prompt.py` 统一生成，按身份、职责、边界、语气四段组织。职责和边界对所有风格一致，风格只替换身份和语气，换风格不会把行为约束改丢。
+
+    KAMTEN_PERSONA_NAME=Kamten          # 角色自称，1 至 30 个可见字符
+    KAMTEN_PERSONA_STYLE=consultant     # consultant、crisp、warm
+
+| 风格 | 适用场景 | 表达特点 |
+| --- | --- | --- |
+| `consultant`（默认） | 技术问题、方案取舍 | 先结论后依据，多方案列取舍并给推荐 |
+| `crisp` | 快速执行、脚本化使用 | 短句，先动作后解释，一次推进一件事 |
+| `warm` | 群聊、陪伴式对话 | 先接住处境再给建议，允许口语化 |
+
+职责段落明确要求：能查证的不猜（时间用 `current_time`，字数用 `count_text`，聊过的内容先查记忆），耗时工作交给后台任务，不确定就说明并给出下一步。低精力或静默时段只压缩篇幅，结论、数字和下一步不会省略。
 
 ## 工具
 

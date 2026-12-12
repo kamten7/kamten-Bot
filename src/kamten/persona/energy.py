@@ -8,12 +8,19 @@ from typing import Protocol
 
 import asyncpg
 
+from kamten.persona.prompt import (
+    DEFAULT_STYLE,
+    STYLES,
+    build_persona_prompt,
+    style_keys,
+)
+
 LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
 class PersonaOptions:
-    """控制角色名称及未经直接请求时的参与方式。"""
+    """控制角色名称、表达风格及未经直接请求时的参与方式。"""
 
     # 用于会话表达的角色名称。
     name: str = "Kamten"
@@ -21,20 +28,25 @@ class PersonaOptions:
     proactive: bool = False
     # 私聊提问未获回应时的等待秒数。零表示禁止追问。
     followup_seconds: float = 0
+    # 表达风格标识，取值为 prompt.STYLES 中的一项。
+    style: str = DEFAULT_STYLE
 
 
 def load_persona(env: Mapping[str, str]) -> PersonaOptions:
-    """读取角色配置。自动接话和追问默认关闭。"""
+    """读取角色配置。自动接话和追问默认关闭，风格默认顾问式。"""
     name = env.get("KAMTEN_PERSONA_NAME", "Kamten").strip()
     value = env.get("KAMTEN_PROACTIVE", "0").strip()
     wait = env.get("KAMTEN_FOLLOWUP_SECONDS", "0").strip()
+    style = env.get("KAMTEN_PERSONA_STYLE", DEFAULT_STYLE).strip().lower()
     if not name or len(name) > 30 or not name.isprintable():
         raise ValueError("KAMTEN_PERSONA_NAME 必须是 1 至 30 个可见字符")
     if value not in {"0", "1"}:
         raise ValueError("KAMTEN_PROACTIVE 必须是 0 或 1")
     if not wait.isascii() or not wait.isdecimal() or len(wait) > 4 or int(wait) > 3600:
         raise ValueError("KAMTEN_FOLLOWUP_SECONDS 必须是 0 至 3600 的整数")
-    return PersonaOptions(name, value == "1", int(wait))
+    if style not in STYLES:
+        raise ValueError(f"KAMTEN_PERSONA_STYLE 必须是 {style_keys()}")
+    return PersonaOptions(name, value == "1", int(wait), style)
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,16 +166,17 @@ class Persona:
         return {"label": label, "percent": round(level * 100)}
 
     async def hint(self, session_id: str) -> str:
-        """向模型说明角色身份和本轮回复分寸，低精力时适当简短。"""
+        """返回本轮完整的角色提示词，低精力或静默时只压缩篇幅。
+
+        身份、职责、边界和语气集中在 persona.prompt 中生成，这里只负责按作息和
+        精力选择表达预算，避免人格描述散落在多处后互相不一致。
+        """
         now = self._now()
         state = await self._state(session_id, now)
-        opening = (
-            f"你的名字是{self.options.name}。你是外冷内热的男生，话少、直接、不讨好，"
-            "用行动而不是甜言蜜语表达在意。"
+        compact = self._resting(now) or state.charge < 0.45
+        return build_persona_prompt(
+            self.options.name, self.options.style, compact=compact
         )
-        if self._resting(now) or state.charge < 0.45:
-            return opening + "这一轮自然简短，不主动延伸新话题。"
-        return opening + "根据对方想聊的程度决定回复长短，需要时帮忙梳理思路。"
 
     async def replied(self, session_id: str, proactive: bool) -> None:
         """记录生成回复的精力消耗，主动参与比直接回复消耗更多。"""
