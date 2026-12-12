@@ -44,7 +44,7 @@ def vector_value(vector: tuple[float, ...]) -> str:
 
 
 class MemorySearch:
-    """检索会话范围内的长期记忆，按版本缓存候选编号及评分。"""
+    """检索一名主体的长期记忆，按版本缓存候选编号及评分。"""
 
     def __init__(
         self, journal: Journal, embedder: Embedder, cache: RecallCache | None = None
@@ -55,16 +55,16 @@ class MemorySearch:
         self._embedder = embedder
         self._cache = cache
 
-    async def _keywords(self, scope: str, query: str) -> list:
+    async def _keywords(self, subject: str, query: str) -> list:
         """为新增条目生成中文检索词，并查询关键词候选。"""
         rows = await self._pool.fetch(
-            "SELECT id, content FROM kamten_memories WHERE session_id=$1 AND search_terms IS NULL",
-            scope,
+            "SELECT id, content FROM kamten_memories WHERE subject=$1 AND search_terms IS NULL",
+            subject,
         )
         if rows:
             await self._pool.executemany(
-                "UPDATE kamten_memories SET search_terms=$1 WHERE session_id=$2 AND id=$3",
-                [(" ".join(terms(row["content"])), scope, row["id"]) for row in rows],
+                "UPDATE kamten_memories SET search_terms=$1 WHERE subject=$2 AND id=$3",
+                [(" ".join(terms(row["content"])), subject, row["id"]) for row in rows],
             )
         tokens = tuple(dict.fromkeys(terms(query)))[:48]
         if not tokens:
@@ -72,16 +72,16 @@ class MemorySearch:
         return await self._pool.fetch(
             """
             SELECT id, created_at FROM kamten_memories
-            WHERE session_id=$1 AND to_tsvector('simple', search_terms) @@ to_tsquery('simple', $2)
+            WHERE subject=$1 AND to_tsvector('simple', search_terms) @@ to_tsquery('simple', $2)
             ORDER BY ts_rank(to_tsvector('simple', search_terms), to_tsquery('simple', $2)) DESC,
                 created_at DESC, id LIMIT 12
             """,
-            scope,
+            subject,
             " | ".join(tokens),
         )
 
-    async def _semantic(self, scope: str, query: str) -> tuple[list, bool]:
-        """补充本会话缺失的向量，并按余弦相似度召回候选。"""
+    async def _semantic(self, subject: str, query: str) -> tuple[list, bool]:
+        """补充该主体缺失的向量，并按余弦相似度召回候选。"""
         (probe,) = await self._embedder.embed((query,))
         if not any(probe):
             return [], True
@@ -89,11 +89,11 @@ class MemorySearch:
         size = len(probe)
         pending = await self._pool.fetch(
             """
-            SELECT id, content FROM kamten_memories WHERE session_id=$1
+            SELECT id, content FROM kamten_memories WHERE subject=$1
               AND (embedding_model IS DISTINCT FROM $2 OR vector_dims(embedding) IS DISTINCT FROM $3)
             ORDER BY created_at DESC, id LIMIT 25
             """,
-            scope,
+            subject,
             model,
             size,
         )
@@ -105,20 +105,20 @@ class MemorySearch:
             ):
                 raise ModelError("embedding_dimensions")
             await self._pool.executemany(
-                "UPDATE kamten_memories SET embedding=$1::text::vector, embedding_model=$2 WHERE session_id=$3 AND id=$4",
+                "UPDATE kamten_memories SET embedding=$1::text::vector, embedding_model=$2 WHERE subject=$3 AND id=$4",
                 [
-                    (vector_value(v), model, scope, row["id"])
+                    (vector_value(v), model, subject, row["id"])
                     for row, v in zip(batch, vectors, strict=True)
                 ],
             )
         rows = await self._pool.fetch(
             """
             SELECT id, created_at FROM kamten_memories
-            WHERE session_id=$1 AND embedding_model=$2 AND vector_dims(embedding)=$3
+            WHERE subject=$1 AND embedding_model=$2 AND vector_dims(embedding)=$3
               AND embedding <=> $4::text::vector < 0.82
             ORDER BY embedding <=> $4::text::vector, created_at DESC, id LIMIT 12
             """,
-            scope,
+            subject,
             model,
             size,
             vector_value(probe),
@@ -145,7 +145,7 @@ class MemorySearch:
             sorted(scores, key=lambda s: (-s.total, -dates[s.id].timestamp(), s.id))[:5]
         )
 
-    async def _scores(self, scope: str, query: str, key: str) -> tuple[Score, ...]:
+    async def _scores(self, subject: str, query: str, key: str) -> tuple[Score, ...]:
         """优先读取缓存，向量服务失败时仍提供关键词结果。"""
         raw = await self._cache.get(key) if self._cache else None
         if raw:
@@ -153,9 +153,9 @@ class MemorySearch:
                 return tuple(Score(**item) for item in json.loads(raw))
             except (TypeError, ValueError):
                 pass
-        words = await self._keywords(scope, query)
+        words = await self._keywords(subject, query)
         try:
-            vectors, complete = await self._semantic(scope, query)
+            vectors, complete = await self._semantic(subject, query)
         except ModelError as exc:
             LOGGER.info("向量检索暂不可用，使用关键词结果。错误类型为 %s", exc.kind)
             vectors, complete = [], False
@@ -164,35 +164,35 @@ class MemorySearch:
             await self._cache.put(key, json.dumps([asdict(item) for item in scores]))
         return scores
 
-    async def search(self, scope: str, text: str) -> tuple[SearchHit, ...]:
-        """检索当前会话。缓存仅保存编号与评分，正文始终从数据库读取。"""
+    async def search(self, subject: str, text: str) -> tuple[SearchHit, ...]:
+        """检索一名主体的长期记忆。缓存只保存编号与评分，正文始终从数据库读取。"""
         query = text.strip()[:500]
-        version = await self._journal.revision(scope) if query else None
+        version = await self._journal.revision(subject) if query else None
         if version is None:
             return ()
         value = json.dumps(
-            [scope, version, self._embedder.tag, query], ensure_ascii=True
+            [subject, version, self._embedder.tag, query], ensure_ascii=True
         )
         key = "kamten:recall:" + hashlib.sha256(value.encode()).hexdigest()
-        scores = await self._scores(scope, query, key)
+        scores = await self._scores(subject, query, key)
         rows = await self._pool.fetch(
             """
             SELECT id, kind, content, created_at FROM kamten_memories
-            WHERE session_id=$1 AND id=ANY($2::text[])
+            WHERE subject=$1 AND id=ANY($2::text[])
             """,
-            scope,
+            subject,
             [score.id for score in scores],
         )
         # 删除或写入已改变记忆版本时，放弃本次结果，防止旧候选进入对话。
-        if await self._journal.revision(scope) != version:
+        if await self._journal.revision(subject) != version:
             return ()
         items = {row["id"]: MemoryItem.from_row(row) for row in rows}
         return tuple(
             SearchHit(items[score.id], score) for score in scores if score.id in items
         )
 
-    async def context(self, scope: str, text: str) -> tuple[str, ...]:
+    async def context(self, subject: str, text: str) -> tuple[str, ...]:
         """返回三条以内的记忆摘录，供当前回复参考。"""
         return tuple(
-            hit.item.content[:350] for hit in (await self.search(scope, text))[:3]
+            hit.item.content[:350] for hit in (await self.search(subject, text))[:3]
         )

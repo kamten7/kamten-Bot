@@ -1,4 +1,4 @@
-"""验证 PostgreSQL 日记、笔记、配额和会话隔离。"""
+"""验证 PostgreSQL 日记、笔记、配额和主体隔离。"""
 
 import os
 import unittest
@@ -13,12 +13,13 @@ from kamten.storage.postgres import PostgresStore, open_postgres
     os.getenv("KAMTEN_TEST_DATABASE_URL"), "需要本地 PostgreSQL 测试连接"
 )
 class JournalTests(unittest.IsolatedAsyncioTestCase):
-    """仅对每次测试创建的随机会话执行数据库读写。"""
+    """仅对每次测试创建的随机会话和主体执行数据库读写。"""
 
     async def test_diary_notes_and_forget(self):
-        """验证按轮摘要、空闲摘要、笔记注入及隔离删除。"""
-        scope = "test:" + new_id()
-        other = scope + ":other"
+        """验证按轮摘要、空闲摘要、笔记注入及主体隔离删除。"""
+        scope = "web:" + new_id()
+        subject = "test:" + new_id()
+        other = subject + ":other"
         async with open_postgres(os.environ["KAMTEN_TEST_DATABASE_URL"]) as pool:
             store = PostgresStore(pool)
             journal = Journal(pool)
@@ -28,10 +29,10 @@ class JournalTests(unittest.IsolatedAsyncioTestCase):
                     Message(new_id(), Role.USER, f"面试准备 {i}", now) for i in range(4)
                 )
                 await store.append(scope, messages)
-                self.assertTrue(await journal.summarize(scope))
-                self.assertFalse(await journal.summarize(scope))
-                await journal.add_note(scope, "周五准备系统设计")
-                await journal.add_note(other, "另一个会话的笔记")
+                self.assertTrue(await journal.summarize(scope, subject))
+                self.assertFalse(await journal.summarize(scope, subject))
+                await journal.add_note(scope, subject, "周五准备系统设计")
+                await journal.add_note(scope, other, "另一个人的笔记")
                 await store.append(
                     scope,
                     (
@@ -42,18 +43,18 @@ class JournalTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertTrue(
                     await journal.summarize(
-                        scope, idle_before=now - timedelta(minutes=5)
+                        scope, subject, idle_before=now - timedelta(minutes=5)
                     )
                 )
-                memo = await JournalMemory(journal).before_reply(scope, "准备")
+                memo = await JournalMemory(journal).before_reply(scope, subject, "准备")
                 self.assertIn("周五准备", memo)
                 self.assertNotIn("另一个", memo)
-                self.assertEqual(len(await journal.recent(scope)), 3)
-                await journal.forget(scope)
+                self.assertEqual(len(await journal.recent(subject)), 3)
+                await journal.forget(scope, subject)
                 self.assertFalse(await store.load(scope))
-                self.assertFalse(await journal.recent(scope))
-                self.assertIsNone(await journal.revision(scope))
+                self.assertFalse(await journal.recent(subject))
+                self.assertIsNone(await journal.revision(subject))
                 self.assertEqual(len(await journal.recent(other)), 1)
             finally:
-                await journal.forget(scope)
-                await journal.forget(other)
+                await journal.forget(scope, subject)
+                await journal.forget(scope, other)

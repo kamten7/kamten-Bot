@@ -32,6 +32,7 @@ from kamten.application.conversation import (
 from kamten.channels.web.history import WebHistory, WebThread
 from kamten.focus.modes import Focus, FocusDenied, Mode
 from kamten.focus.studio import Studio
+from kamten.identity.person import subject_for
 from kamten.media.images import IMAGE_BUDGET, MAX_BYTES, Picture, decode_picture
 from kamten.media.jobs import ImageJobs
 from kamten.media.vision import Vision
@@ -357,7 +358,7 @@ class WebPanel:
         return {
             "thread": thread.payload(),
             "messages": [message_payload(m) for m in messages],
-            "energy": await self.persona.status(thread.scope),
+            "energy": await self.persona.status(subject_for(thread.scope)),
         }
 
     async def send(
@@ -477,7 +478,7 @@ class WebPanel:
             "thread": updated.payload(),
             "reply": reply_message,
             "references": references,
-            "energy": await self.persona.status(thread.scope),
+            "energy": await self.persona.status(subject_for(thread.scope)),
         }
         if self.foreground is not None and receipt is not None:
             await self.foreground.complete(thread.scope, key, receipt, payload)
@@ -560,15 +561,16 @@ class WebPanel:
     async def memory(
         self, thread_id: str, q: Annotated[str, Query(max_length=500)] = ""
     ) -> list[dict]:
-        """列出或搜索当前 Web 会话的笔记日记。"""
+        """列出或搜索当前使用者跨对话共享的笔记日记。"""
         thread = await self._thread(thread_id)
         if self.journal is None:
             raise HTTPException(409, "使用本地存储配置启动后，可在这里查看记忆")
         query = q.strip()
+        subject = subject_for(thread.scope)
         items = (
-            tuple(hit.item for hit in await self.search.search(thread.scope, query))
+            tuple(hit.item for hit in await self.search.search(subject, query))
             if query
-            else await self.journal.recent(thread.scope)
+            else await self.journal.recent(subject)
         )
         return [
             {"id": item.id, "kind": item.kind, "content": item.content}
@@ -578,11 +580,13 @@ class WebPanel:
     async def note(
         self, thread_id: str, text: Annotated[str, Form(max_length=600)]
     ) -> dict:
-        """为当前会话增加一条长期笔记。"""
+        """为当前使用者增加一条长期笔记，所有对话都能看到。"""
         thread = await self._thread(thread_id)
         if self.journal is None:
             raise HTTPException(409, "持久记忆尚未启用")
-        await self.journal.add_note(thread.scope, text.strip())
+        await self.journal.add_note(
+            thread.scope, subject_for(thread.scope), text.strip()
+        )
         return {"saved": True}
 
     async def generate(

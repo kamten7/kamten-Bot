@@ -11,6 +11,7 @@ from time import monotonic
 from typing import Protocol
 from uuid import uuid4
 
+from kamten.identity.person import subject_for
 from kamten.media.images import Picture
 from kamten.observability.logging import bind_turn, reset_turn
 from kamten.observability.trace import (
@@ -121,23 +122,27 @@ class ConversationStore(Protocol):
 class ConversationMemory(Protocol):
     """定义对话读取记忆与完成一轮后的处理接口。"""
 
-    async def prepare(self, session_id: str, text: str) -> MemoryContext:
-        """返回本会话可供参考的记忆提示与摘录。"""
+    async def prepare(self, scope: str, subject: str, text: str) -> MemoryContext:
+        """返回本轮可供参考的记忆提示与摘录。
+
+        scope 是本次会话，subject 是记忆所属的主体；两者分开后换一个入口仍然
+        记得对方，但摘要范围仍按会话计算。
+        """
         ...
 
-    async def after_reply(self, session_id: str) -> None:
-        """在消息写入后更新该会话的摘要。"""
+    async def after_reply(self, scope: str, subject: str) -> None:
+        """在消息写入后更新该主体的记忆。"""
         ...
 
 
 class ConversationPersona(Protocol):
     """约定角色如何提供表达提示并记录消耗的精力。"""
 
-    async def hint(self, session_id: str) -> str:
-        """返回本会话当前适用的角色与表达提示。"""
+    async def hint(self, subject: str) -> str:
+        """返回主体当前适用的角色与表达提示。"""
         ...
 
-    async def replied(self, session_id: str, proactive: bool) -> None:
+    async def replied(self, subject: str, proactive: bool) -> None:
         """记录本轮已回复及其是否属于主动参与。"""
         ...
 
@@ -258,8 +263,10 @@ class Conversation:
                     proactive=incoming.proactive,
                     text_chars=len(text),
                 )
+                # 记忆和精力属于"人"，消息历史属于"这次会话"，两者用不同的键。
+                subject = subject_for(incoming.session_id)
                 memory = (
-                    await self._memory.prepare(incoming.session_id, text)
+                    await self._memory.prepare(incoming.session_id, subject, text)
                     if self._memory
                     else MemoryContext()
                 )
@@ -271,11 +278,7 @@ class Conversation:
                         references=list(memory.references),
                     )
                 # 回忆只参与本轮推理，避免下一轮把回忆重复写进历史。
-                style = (
-                    await self._persona.hint(incoming.session_id)
-                    if self._persona
-                    else ""
-                )
+                style = await self._persona.hint(subject) if self._persona else ""
                 context = tuple(
                     self._message(Role.SYSTEM, prompt)
                     for prompt in (style, memory.prompt)
@@ -300,9 +303,9 @@ class Conversation:
                     )
                 await self._store.append(incoming.session_id, (user, assistant))
                 if self._persona is not None:
-                    await self._persona.replied(incoming.session_id, incoming.proactive)
+                    await self._persona.replied(subject, incoming.proactive)
                 if self._memory is not None:
-                    await self._memory.after_reply(incoming.session_id)
+                    await self._memory.after_reply(incoming.session_id, subject)
                 await record_event("stop", "answered", reply_chars=len(answer))
                 LOGGER.info(
                     "会话完成 channel=%s reply_chars=%d elapsed_ms=%d",

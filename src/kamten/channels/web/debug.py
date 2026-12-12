@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from kamten.application.conversation import new_id, utc_now
 from kamten.channels.web.history import WebHistory, WebThread
 from kamten.channels.web.routes import require_browser_write
+from kamten.identity.person import subject_for
 from kamten.memory.journal import Journal
 from kamten.observability.trace import TraceRecorder, redact
 from kamten.tasks.store import TaskStore
@@ -135,7 +136,9 @@ class DebugView:
         """组装面板和导出共用的脱敏数据。"""
         messages = await self.store.load(thread.scope)
         tasks = await self.tasks.recent(thread.scope) if self.tasks else ()
-        memory = await self.journal.recent(thread.scope) if self.journal else ()
+        memory = (
+            await self.journal.recent(subject_for(thread.scope)) if self.journal else ()
+        )
         return {
             "thread": {"id": thread.id, "title": redact(thread.title, 60)},
             "messages": [

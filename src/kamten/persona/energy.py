@@ -1,4 +1,4 @@
-"""按会话记录精力，以本地作息与冷却控制会话主动性。"""
+"""按主体记录精力，以本地作息与冷却控制会话主动性。"""
 
 import logging
 from collections.abc import Callable, Mapping
@@ -62,14 +62,14 @@ class EnergyState:
 
 
 class EnergyStore(Protocol):
-    """约定不同后端如何读取与保存会话精力。"""
+    """约定不同后端如何读取与保存主体精力。"""
 
-    async def read(self, scope: str) -> EnergyState | None:
+    async def read(self, subject: str) -> EnergyState | None:
         """读取已有精力。首次对话时返回空值。"""
         ...
 
-    async def save(self, scope: str, state: EnergyState) -> None:
-        """保存指定会话的精力快照。"""
+    async def save(self, subject: str, state: EnergyState) -> None:
+        """保存指定主体的精力快照。"""
         ...
 
 
@@ -77,16 +77,16 @@ class MemoryEnergyStore:
     """为离线模式提供进程内精力存储。"""
 
     def __init__(self) -> None:
-        """创建按会话保存精力的字典。"""
+        """创建按主体保存精力的字典。"""
         self._states: dict[str, EnergyState] = {}
 
-    async def read(self, scope: str) -> EnergyState | None:
-        """返回指定会话的精力快照。"""
-        return self._states.get(scope)
+    async def read(self, subject: str) -> EnergyState | None:
+        """返回指定主体的精力快照。"""
+        return self._states.get(subject)
 
-    async def save(self, scope: str, state: EnergyState) -> None:
-        """替换指定会话的精力快照。"""
-        self._states[scope] = state
+    async def save(self, subject: str, state: EnergyState) -> None:
+        """替换指定主体的精力快照。"""
+        self._states[subject] = state
 
 
 class PostgresEnergyStore:
@@ -96,25 +96,25 @@ class PostgresEnergyStore:
         """绑定 PostgreSQL 连接池。"""
         self._pool = pool
 
-    async def read(self, scope: str) -> EnergyState | None:
-        """读取一个会话的最近精力值和主动接话时刻。"""
+    async def read(self, subject: str) -> EnergyState | None:
+        """读取一个主体的最近精力值和主动接话时刻。"""
         row = await self._pool.fetchrow(
-            "SELECT charge, updated_at, last_proactive_at FROM kamten_energy WHERE session_id=$1",
-            scope,
+            "SELECT charge, updated_at, last_proactive_at FROM kamten_energy WHERE subject=$1",
+            subject,
         )
         return EnergyState(*row.values()) if row is not None else None
 
-    async def save(self, scope: str, state: EnergyState) -> None:
+    async def save(self, subject: str, state: EnergyState) -> None:
         """保存快照。较早的写入不得覆盖较新的精力状态。"""
         await self._pool.execute(
             """
-            INSERT INTO kamten_energy (session_id, charge, updated_at, last_proactive_at)
+            INSERT INTO kamten_energy (subject, charge, updated_at, last_proactive_at)
             VALUES ($1,$2,$3,$4)
-            ON CONFLICT (session_id) DO UPDATE SET charge=EXCLUDED.charge, updated_at=EXCLUDED.updated_at,
+            ON CONFLICT (subject) DO UPDATE SET charge=EXCLUDED.charge, updated_at=EXCLUDED.updated_at,
                 last_proactive_at=EXCLUDED.last_proactive_at
             WHERE kamten_energy.updated_at <= EXCLUDED.updated_at
             """,
-            scope,
+            subject,
             state.charge,
             state.updated_at,
             state.last_proactive_at,
@@ -145,9 +145,9 @@ class Persona:
         """本地时间 23 时至次日 8 时进入静默时段。"""
         return not 8 <= now.hour < 23
 
-    async def _state(self, scope: str, now: datetime) -> EnergyState:
+    async def _state(self, subject: str, now: datetime) -> EnergyState:
         """按距上次交互的时间恢复精力，看护时钟倒退的情况。"""
-        stored = await self._store.read(scope)
+        stored = await self._store.read(subject)
         current = now.astimezone(UTC)
         if stored is None:
             return EnergyState(0.8, current)
@@ -156,36 +156,36 @@ class Persona:
             min(1.0, stored.charge + hours * 0.22), current, stored.last_proactive_at
         )
 
-    async def status(self, session_id: str) -> dict:
+    async def status(self, subject: str) -> dict:
         """为浏览器返回当前精力百分比和简单状态。"""
         now = self._now()
-        level = (await self._state(session_id, now)).charge
+        level = (await self._state(subject, now)).charge
         label = (
             "休息时段" if self._resting(now) else ("偏低" if level < 0.45 else "平稳")
         )
         return {"label": label, "percent": round(level * 100)}
 
-    async def hint(self, session_id: str) -> str:
+    async def hint(self, subject: str) -> str:
         """返回本轮完整的角色提示词，低精力或静默时只压缩篇幅。
 
         身份、职责、边界和语气集中在 persona.prompt 中生成，这里只负责按作息和
         精力选择表达预算，避免人格描述散落在多处后互相不一致。
         """
         now = self._now()
-        state = await self._state(session_id, now)
+        state = await self._state(subject, now)
         compact = self._resting(now) or state.charge < 0.45
         return build_persona_prompt(
             self.options.name, self.options.style, compact=compact
         )
 
-    async def replied(self, session_id: str, proactive: bool) -> None:
+    async def replied(self, subject: str, proactive: bool) -> None:
         """记录生成回复的精力消耗，主动参与比直接回复消耗更多。"""
         try:
             now = self._now()
-            state = await self._state(session_id, now)
+            state = await self._state(subject, now)
             energy = max(0.0, state.charge - (0.22 if proactive else 0.09))
             await self._store.save(
-                session_id,
+                subject,
                 EnergyState(
                     energy,
                     state.updated_at,
@@ -195,7 +195,7 @@ class Persona:
         except (asyncpg.PostgresError, OSError, TimeoutError) as exc:
             LOGGER.warning("精力保存暂不可用，错误类型为 %s", type(exc).__name__)
 
-    async def permits_group(self, scope: str, text: str) -> bool:
+    async def permits_group(self, subject: str, text: str) -> bool:
         """仅在非静默、精力充足且冷却结束后参与群内公开提问。"""
         now = self._now()
         if not self.options.proactive or self._resting(now):
@@ -204,15 +204,15 @@ class Persona:
             word in text for word in ("大家", "你们", "有谁")
         ):
             return False
-        state = await self._state(scope, now)
+        state = await self._state(subject, now)
         return state.charge >= 0.6 and (
             state.last_proactive_at is None
             or state.updated_at - state.last_proactive_at >= timedelta(minutes=15)
         )
 
-    async def permits_followup(self, scope: str) -> bool:
+    async def permits_followup(self, subject: str) -> bool:
         """仅在启用追问、非静默且精力足够时允许一次提醒。"""
         now = self._now()
         if self.options.followup_seconds <= 0 or self._resting(now):
             return False
-        return (await self._state(scope, now)).charge >= 0.55
+        return (await self._state(subject, now)).charge >= 0.55

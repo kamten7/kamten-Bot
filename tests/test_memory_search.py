@@ -51,8 +51,9 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_recall_rephrasing_keywords_cache_and_forget(self):
         """验证两条带标签查询的 Recall@1、缓存命中及删除失效。"""
-        scope = "test:" + new_id()
-        other = scope + ":other"
+        scope = "web:" + new_id()
+        subject = "test:" + new_id()
+        other = subject + ":other"
         redis_url = os.getenv("KAMTEN_TEST_REDIS_URL")
         async with (
             open_postgres(os.environ["KAMTEN_TEST_DATABASE_URL"]) as pool,
@@ -62,13 +63,13 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
             provider = SampleEmbedding()
             lookup = MemorySearch(journal, provider, cache)
             try:
-                await journal.add_note(scope, "计划去香港旅行")
-                await journal.add_note(scope, "周五有系统设计面试")
-                await journal.add_note(other, "私聊：计划独自出游")
+                await journal.add_note(scope, subject, "计划去香港旅行")
+                await journal.add_note(scope, subject, "周五有系统设计面试")
+                await journal.add_note(scope, other, "私聊：计划独自出游")
                 expected = {"怎么安排出游": "香港旅行", "面试什么时候": "系统设计面试"}
                 matches = 0
                 for query, label in expected.items():
-                    hits = await lookup.search(scope, query)
+                    hits = await lookup.search(subject, query)
                     matches += label in hits[0].item.content
                     self.assertTrue(all("私聊" not in hit.item.content for hit in hits))
                     if query == "怎么安排出游":
@@ -77,12 +78,12 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
                         self.assertIsNotNone(hits[0].score.keyword_rank)
                 self.assertEqual(matches / len(expected), 1.0)
                 calls = provider.calls
-                await lookup.search(scope, "怎么安排出游")
+                await lookup.search(subject, "怎么安排出游")
                 if cache:
                     self.assertEqual(provider.calls, calls)
-                await journal.forget(scope)
-                self.assertEqual(await lookup.search(scope, "怎么安排出游"), ())
+                await journal.forget(scope, subject)
+                self.assertEqual(await lookup.search(subject, "怎么安排出游"), ())
                 self.assertTrue(await lookup.search(other, "怎么安排出游"))
             finally:
-                await journal.forget(scope)
-                await journal.forget(other)
+                await journal.forget(scope, subject)
+                await journal.forget(scope, other)

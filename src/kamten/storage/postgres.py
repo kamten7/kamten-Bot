@@ -180,6 +180,22 @@ MIGRATIONS = (
     );
     CREATE INDEX kamten_debug_feedback_scope ON kamten_debug_feedback(scope,created_at DESC);
     """,
+    # 记忆、版本和精力改按主体保存：网页和命令行共享 owner，QQ 保持各自范围。
+    # 旧数据按范围前缀迁移，origin 记录记忆来自哪次会话，摘要按会话续接。
+    """
+    ALTER TABLE kamten_memories RENAME COLUMN session_id TO subject;
+    ALTER TABLE kamten_memories ADD COLUMN origin text;
+    UPDATE kamten_memories SET subject='owner' WHERE subject NOT LIKE 'qq:%';
+
+    ALTER TABLE kamten_memory_versions RENAME COLUMN session_id TO subject;
+    DELETE FROM kamten_memory_versions WHERE subject NOT LIKE 'qq:%';
+    INSERT INTO kamten_memory_versions(subject,token)
+        SELECT 'owner', md5(random()::text || clock_timestamp()::text)
+        WHERE EXISTS (SELECT 1 FROM kamten_memories WHERE subject='owner');
+
+    DELETE FROM kamten_energy WHERE session_id NOT LIKE 'qq:%';
+    ALTER TABLE kamten_energy RENAME COLUMN session_id TO subject;
+    """,
 )
 
 
@@ -229,7 +245,11 @@ async def open_postgres(url: str | None) -> AsyncIterator[asyncpg.Pool | None]:
 
 
 async def lock_session(connection: asyncpg.Connection, session_id: str) -> None:
-    """串行化同一会话的写入、摘要和删除事务。"""
+    """按稳定键串行化写入、摘要和删除事务。
+
+    键可以是会话范围（消息、任务、工坊）或主体标识（记忆、精力），只要同一类
+    数据用同一个键，就能避免并发写的相互覆盖。
+    """
     await connection.execute(
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", session_id
     )

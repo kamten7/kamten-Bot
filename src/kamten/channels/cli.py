@@ -25,6 +25,7 @@ from kamten.media.jobs import ImageJobs
 from kamten.config.settings import Settings, SettingsError, load_settings
 from kamten.focus.modes import Focus
 from kamten.focus.studio import Studio
+from kamten.identity.person import subject_for
 from kamten.media.commands import register_media, run_media
 from kamten.media.images import IMAGE_BUDGET, PictureCache
 from kamten.media.vision import configured_vision
@@ -273,21 +274,23 @@ async def run_memory(args: argparse.Namespace, settings: Settings) -> None:
         open_cache(settings.redis_url) as cache,
     ):
         journal = Journal(pool)
+        # 笔记和删除都作用在"人"身上，命令行和网页共用同一份记忆。
+        subject = subject_for(session)
         if args.memory_action == "note":
-            await journal.add_note(session, args.text)
+            await journal.add_note(session, subject, args.text)
             print("已保存笔记")
         elif args.memory_action == "list":
-            for item in await journal.recent(session):
+            for item in await journal.recent(subject):
                 print(f"{item.kind}  {item.content}")
         elif args.memory_action == "search":
             search = MemorySearch(journal, configured_embedder(os.environ), cache)
-            for hit in await search.search(session, args.text):
+            for hit in await search.search(subject, args.text):
                 print(
                     f"{hit.item.kind}  {hit.score.total:.4f}  词={hit.score.keyword_rank}  向量={hit.score.semantic_rank}  {hit.item.content}"
                 )
         elif args.yes:
-            await journal.forget(session)
-            print("已删除该会话的历史和记忆")
+            await journal.forget(session, subject)
+            print("已删除该会话的历史和这个人的全部记忆")
         else:
             raise ValueError("删除会话需要 --yes")
 
