@@ -359,6 +359,13 @@ def main(argv: list[str] | None = None) -> int:
     gate = release_actions.add_parser("gate", help="运行发布验证门")
     gate.add_argument("--project", type=Path, default=Path("."))
     gate.add_argument("--artifacts", type=Path)
+    evaluation = commands.add_parser("eval", help="运行固定离线评测并导出指标")
+    evaluation.add_argument(
+        "--output",
+        type=Path,
+        default=Path("build/evaluation/latest.json"),
+        help="JSON 评测报告的输出位置",
+    )
     memory = commands.add_parser("memory", help="管理持久记忆")
     actions = memory.add_subparsers(dest="memory_action", required=True)
     note = actions.add_parser("note", help="保存一条会话笔记")
@@ -375,6 +382,25 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--turn-timeout", type=float, default=30)
 
     args = parser.parse_args(argv)
+    if args.command == "eval":
+        from kamten.evaluation import run_evaluation, write_report
+
+        report = asyncio.run(run_evaluation())
+        write_report(report, args.output)
+        print(
+            json.dumps(
+                {
+                    "dataset": report["dataset"],
+                    "summary": report["summary"],
+                    "categories": report["categories"],
+                    "failures": report["failures"],
+                    "output": str(args.output),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0 if report["summary"]["failed"] == 0 else 1
     try:
         settings = load_settings(args.config, os.environ)
         model = configured_router({**settings.model_env, **os.environ})

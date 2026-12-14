@@ -1,0 +1,635 @@
+{
+  "name": "kamten-offline-core",
+  "version": "1.0",
+  "description": "固定离线评测集：普通问答、工具链、记忆、图像、后台任务与失败恢复。所有输入均为合成数据。",
+  "cases": [
+    {
+      "id": "qa-greeting-ni-hao",
+      "category": "普通问答",
+      "scenario": "offline_reply",
+      "input": {"text": "你好"},
+      "checks": [
+        {"path": "reply", "equals": "你好，我在。今天想聊点什么？"},
+        {"path": "history_len", "equals": 2},
+        {"path": "history_user", "equals": "你好"},
+        {"path": "model_calls", "equals": 1},
+        {"path": "tool_calls", "equals": 0}
+      ]
+    },
+    {
+      "id": "qa-greeting-wan-shang",
+      "category": "普通问答",
+      "scenario": "offline_reply",
+      "input": {"text": "晚上好"},
+      "checks": [
+        {"path": "reply", "contains": "你好，我在"},
+        {"path": "model_calls", "equals": 1},
+        {"path": "tool_calls", "equals": 0}
+      ]
+    },
+    {
+      "id": "qa-general-echo",
+      "category": "普通问答",
+      "scenario": "offline_reply",
+      "input": {"text": "今天有点累"},
+      "checks": [
+        {"path": "reply", "equals": "你提到了「今天有点累」。想先从哪一部分聊起？"},
+        {"path": "history_len", "equals": 2},
+        {"path": "model_calls", "equals": 1},
+        {"path": "tool_calls", "equals": 0}
+      ]
+    },
+    {
+      "id": "qa-trim-text",
+      "category": "普通问答",
+      "scenario": "offline_reply",
+      "input": {"text": "  周末去爬山  "},
+      "checks": [
+        {"path": "reply", "contains": "周末去爬山"},
+        {"path": "history_user", "equals": "周末去爬山"},
+        {"path": "history_len", "equals": 2}
+      ]
+    },
+    {
+      "id": "qa-stream-greeting",
+      "category": "普通问答",
+      "scenario": "offline_stream",
+      "input": {"text": "嗨"},
+      "checks": [
+        {"path": "reply", "equals": "你好，我在。今天想聊点什么？"},
+        {"path": "stream_join", "equals": "你好，我在。今天想聊点什么？"},
+        {"path": "chunk_count", "equals": 1},
+        {"path": "history_len", "equals": 2},
+        {"path": "model_calls", "equals": 1}
+      ]
+    },
+    {
+      "id": "qa-multi-turn",
+      "category": "普通问答",
+      "scenario": "offline_multi_turn",
+      "input": {"texts": ["你好", "今天有点累"]},
+      "checks": [
+        {"path": "first_reply", "contains": "你好，我在"},
+        {"path": "second_reply", "contains": "今天有点累"},
+        {"path": "history_len", "equals": 4},
+        {"path": "model_calls", "equals": 2},
+        {"path": "tool_calls", "equals": 0}
+      ]
+    },
+    {
+      "id": "qa-isolated-sessions",
+      "category": "普通问答",
+      "scenario": "offline_isolated",
+      "input": {"first": "第一条会话的消息", "second": "第二条会话的消息"},
+      "checks": [
+        {"path": "reply_a", "contains": "第一条会话的消息"},
+        {"path": "reply_b", "contains": "第二条会话的消息"},
+        {"path": "history_a_len", "equals": 2},
+        {"path": "history_b_len", "equals": 2},
+        {"path": "history_a_text", "not_contains": "第二条会话的消息"},
+        {"path": "history_b_text", "not_contains": "第一条会话的消息"},
+        {"path": "model_calls", "equals": 2}
+      ]
+    },
+    {
+      "id": "tool-count-cn",
+      "category": "工具链",
+      "scenario": "offline_tool",
+      "input": {"text": "统计字符：你好"},
+      "checks": [
+        {"path": "reply", "equals": "这段文字有 2 个字符。"},
+        {"path": "model_calls", "equals": 2},
+        {"path": "tool_calls", "equals": 1}
+      ]
+    },
+    {
+      "id": "tool-count-ascii",
+      "category": "工具链",
+      "scenario": "offline_tool",
+      "input": {"text": "统计字符：kamten-Bot"},
+      "checks": [
+        {"path": "reply", "equals": "这段文字有 10 个字符。"},
+        {"path": "model_calls", "equals": 2},
+        {"path": "tool_calls", "equals": 1}
+      ]
+    },
+    {
+      "id": "tool-count-punctuation",
+      "category": "工具链",
+      "scenario": "offline_tool",
+      "input": {"text": "统计字符：你好，世界！"},
+      "checks": [
+        {"path": "reply", "equals": "这段文字有 6 个字符。"},
+        {"path": "model_calls", "equals": 2},
+        {"path": "tool_calls", "equals": 1}
+      ]
+    },
+    {
+      "id": "tool-same-round-multi",
+      "category": "工具链",
+      "scenario": "scripted_tools",
+      "input": {
+        "script": [
+          {
+            "calls": [
+              {"id": "count-1", "name": "count_text", "arguments": {"text": "你好"}},
+              {"id": "time-1", "name": "current_time", "arguments": {}}
+            ]
+          },
+          {"content": "统计和时间都拿到了"}
+        ]
+      },
+      "checks": [
+        {"path": "reply", "equals": "统计和时间都拿到了"},
+        {"path": "error_kind", "equals": ""},
+        {"path": "statuses", "equals": "ok|ok"},
+        {"path": "model_calls", "equals": 2},
+        {"path": "tool_calls", "equals": 2}
+      ]
+    },
+    {
+      "id": "tool-two-rounds",
+      "category": "工具链",
+      "scenario": "scripted_tools",
+      "input": {
+        "script": [
+          {"calls": [{"id": "count-1", "name": "count_text", "arguments": {"text": "abc"}}]},
+          {"calls": [{"id": "time-1", "name": "current_time", "arguments": {}}]},
+          {"content": "两轮完成"}
+        ]
+      },
+      "checks": [
+        {"path": "reply", "equals": "两轮完成"},
+        {"path": "statuses", "equals": "ok|ok"},
+        {"path": "model_calls", "equals": 3},
+        {"path": "tool_calls", "equals": 2}
+      ]
+    },
+    {
+      "id": "tool-invalid-corrected",
+      "category": "工具链",
+      "scenario": "scripted_tools",
+      "input": {
+        "script": [
+          {"calls": [{"id": "bad-1", "name": "count_text", "arguments": {}}]},
+          {"calls": [{"id": "good-1", "name": "count_text", "arguments": {"text": "好"}}]},
+          {"content": "修正后完成"}
+        ]
+      },
+      "checks": [
+        {"path": "reply", "equals": "修正后完成"},
+        {"path": "error_kind", "equals": ""},
+        {"path": "statuses", "equals": "invalid_arguments|ok"},
+        {"path": "model_calls", "equals": 3},
+        {"path": "tool_calls", "equals": 2}
+      ]
+    },
+    {
+      "id": "tool-duplicate-rejected",
+      "category": "工具链",
+      "scenario": "scripted_tools",
+      "input": {
+        "script": [
+          {
+            "calls": [
+              {"id": "dup", "name": "count_text", "arguments": {"text": "甲"}},
+              {"id": "dup", "name": "count_text", "arguments": {"text": "乙"}}
+            ]
+          }
+        ]
+      },
+      "checks": [
+        {"path": "error_kind", "equals": "duplicate_tool_call"},
+        {"path": "reply", "equals": ""},
+        {"path": "model_calls", "equals": 1},
+        {"path": "tool_calls", "equals": 0}
+      ]
+    },
+    {
+      "id": "memory-recent-note",
+      "category": "记忆",
+      "scenario": "memory_dialogue",
+      "input": {
+        "scope": "web:eval-memory-recent",
+        "query": "晚上有什么安排",
+        "notes": [{"subject": "owner", "content": "我喜欢喝乌龙茶"}]
+      },
+      "checks": [
+        {"path": "reply", "equals": "记住了。"},
+        {"path": "references", "contains": "乌龙茶"},
+        {"path": "reference_count", "equals": 1},
+        {"path": "history_len", "equals": 2},
+        {"path": "system_prompt_present", "equals": true},
+        {"path": "model_calls", "equals": 1},
+        {"path": "tool_calls", "equals": 0}
+      ]
+    },
+    {
+      "id": "memory-older-relevance",
+      "category": "记忆",
+      "scenario": "memory_dialogue",
+      "input": {
+        "scope": "web:eval-memory-older",
+        "query": "有什么东西我不能吃？",
+        "notes": [
+          {"subject": "owner", "content": "我对花生过敏，不能吃坚果"},
+          {"subject": "owner", "content": "我喜欢喝乌龙茶"},
+          {"subject": "owner", "content": "我住在杭州"},
+          {"subject": "owner", "content": "周末常去图书馆"}
+        ]
+      },
+      "checks": [
+        {"path": "references", "contains": "花生过敏"},
+        {"path": "reference_count", "equals": 4},
+        {"path": "system_prompt_present", "equals": true},
+        {"path": "model_calls", "equals": 1}
+      ]
+    },
+    {
+      "id": "memory-subject-owner",
+      "category": "记忆",
+      "scenario": "memory_dialogue",
+      "input": {
+        "scope": "web:eval-memory-owner",
+        "query": "我喜欢什么",
+        "notes": [
+          {"subject": "owner", "content": "主人记忆：喜欢猫"},
+          {"subject": "qq:10000:private:20001", "content": "QQ记忆：喜欢狗"}
+        ]
+      },
+      "checks": [
+        {"path": "references", "contains": "喜欢猫"},
+        {"path": "references", "not_contains": "喜欢狗"},
+        {"path": "reference_count", "equals": 1},
+        {"path": "system_prompt_present", "equals": true}
+      ]
+    },
+    {
+      "id": "memory-subject-qq",
+      "category": "记忆",
+      "scenario": "memory_dialogue",
+      "input": {
+        "scope": "qq:10000:private:20001",
+        "query": "我喜欢什么",
+        "notes": [
+          {"subject": "owner", "content": "主人记忆：喜欢猫"},
+          {"subject": "qq:10000:private:20001", "content": "QQ记忆：喜欢狗"}
+        ]
+      },
+      "checks": [
+        {"path": "references", "contains": "喜欢狗"},
+        {"path": "references", "not_contains": "喜欢猫"},
+        {"path": "reference_count", "equals": 1},
+        {"path": "system_prompt_present", "equals": true}
+      ]
+    },
+    {
+      "id": "memory-deduplicates",
+      "category": "记忆",
+      "scenario": "memory_dialogue",
+      "input": {
+        "scope": "web:eval-memory-dedupe",
+        "query": "清晨跑步",
+        "notes": [{"subject": "owner", "content": "重复记忆：喜欢清晨跑步"}]
+      },
+      "checks": [
+        {"path": "references", "contains": "喜欢清晨跑步"},
+        {"path": "reference_count", "equals": 1},
+        {"path": "summarize_calls", "equals": 2},
+        {"path": "system_prompt_present", "equals": true}
+      ]
+    },
+    {
+      "id": "memory-empty",
+      "category": "记忆",
+      "scenario": "memory_dialogue",
+      "input": {
+        "scope": "web:eval-memory-empty",
+        "query": "第一次见面",
+        "notes": []
+      },
+      "checks": [
+        {"path": "reply", "equals": "记住了。"},
+        {"path": "references", "equals": ""},
+        {"path": "reference_count", "equals": 0},
+        {"path": "system_prompt_present", "equals": false},
+        {"path": "history_len", "equals": 2},
+        {"path": "model_calls", "equals": 1}
+      ]
+    },
+    {
+      "id": "memory-after-reply-history",
+      "category": "记忆",
+      "scenario": "memory_dialogue",
+      "input": {
+        "scope": "cli:eval-memory-history",
+        "query": "和我说晚安",
+        "reply": "晚安，早点休息。",
+        "notes": [{"subject": "owner", "content": "我喜欢清晨跑步，也爱喝乌龙茶"}]
+      },
+      "checks": [
+        {"path": "reply", "equals": "晚安，早点休息。"},
+        {"path": "references", "contains": "乌龙茶"},
+        {"path": "history_len", "equals": 2},
+        {"path": "history_text", "not_contains": "长期记忆"},
+        {"path": "history_text", "not_contains": "乌龙茶"},
+        {"path": "system_prompt_present", "equals": true},
+        {"path": "summarize_calls", "equals": 2}
+      ]
+    },
+    {
+      "id": "img-generate",
+      "category": "图像",
+      "scenario": "image_jobs",
+      "input": {"operation": "generate", "key": "poster", "prompt": "暖色海报"},
+      "checks": [
+        {"path": "state", "equals": "done"},
+        {"path": "output_kind", "equals": "JPEG"},
+        {"path": "width", "equals": 640},
+        {"path": "height", "equals": 400},
+        {"path": "provider_calls", "equals": 1},
+        {"path": "model_calls", "equals": 0}
+      ]
+    },
+    {
+      "id": "img-edit",
+      "category": "图像",
+      "scenario": "image_jobs",
+      "input": {
+        "operation": "edit",
+        "key": "edit",
+        "prompt": "改成清晨色调",
+        "reference": {"color": "blue", "size": [12, 9]}
+      },
+      "checks": [
+        {"path": "state", "equals": "done"},
+        {"path": "output_kind", "equals": "JPEG"},
+        {"path": "width", "equals": 12},
+        {"path": "height", "equals": 9},
+        {"path": "provider_calls", "equals": 1}
+      ]
+    },
+    {
+      "id": "img-idempotent",
+      "category": "图像",
+      "scenario": "image_jobs",
+      "input": {"operation": "idempotent", "key": "repeat", "prompt": "可重复的图"},
+      "checks": [
+        {"path": "state", "equals": "done"},
+        {"path": "same_path", "equals": true},
+        {"path": "provider_calls", "equals": 1},
+        {"path": "output_kind", "equals": "JPEG"}
+      ]
+    },
+    {
+      "id": "img-conflict",
+      "category": "图像",
+      "scenario": "image_jobs",
+      "input": {
+        "operation": "conflict",
+        "key": "same",
+        "prompt": "第一版",
+        "other_prompt": "第二版"
+      },
+      "checks": [
+        {"path": "state", "equals": "done"},
+        {"path": "error_kind", "equals": "conflict"},
+        {"path": "provider_calls", "equals": 1}
+      ]
+    },
+    {
+      "id": "vision-batch-2",
+      "category": "图像",
+      "scenario": "vision_caption_batch",
+      "input": {
+        "delay_ms": 20,
+        "pictures": [
+          {"color": "red", "caption": "红色方块"},
+          {"color": "blue", "caption": "蓝色方块"}
+        ]
+      },
+      "checks": [
+        {"path": "prepared", "contains": "红色方块；蓝色方块"},
+        {"path": "picture_count", "equals": 2},
+        {"path": "model_calls", "equals": 2}
+      ]
+    },
+    {
+      "id": "vision-batch-3",
+      "category": "图像",
+      "scenario": "vision_caption_batch",
+      "input": {
+        "delay_ms": 25,
+        "pictures": [
+          {"color": "red", "caption": "红色方块"},
+          {"color": "blue", "caption": "蓝色方块"},
+          {"color": "green", "caption": "绿色方块"}
+        ]
+      },
+      "checks": [
+        {"path": "prepared", "contains": "红色方块；蓝色方块；绿色方块"},
+        {"path": "picture_count", "equals": 3},
+        {"path": "model_calls", "equals": 3}
+      ]
+    },
+    {
+      "id": "vision-batch-fallback",
+      "category": "图像",
+      "scenario": "vision_caption_batch",
+      "input": {
+        "delay_ms": 30,
+        "fail_indexes": [1],
+        "pictures": [
+          {"color": "red", "caption": "红色方块"},
+          {"color": "blue", "caption": "蓝色方块"},
+          {"color": "green", "caption": "绿色方块"}
+        ]
+      },
+      "checks": [
+        {"path": "prepared", "contains": "红色方块；PNG 图片，16×12 像素，内容识别暂不可用；绿色方块"},
+        {"path": "prepared", "not_contains": "蓝色方块"},
+        {"path": "picture_count", "equals": 3},
+        {"path": "model_calls", "equals": 3}
+      ]
+    },
+    {
+      "id": "task-execute-demo",
+      "category": "后台任务",
+      "scenario": "task_execute",
+      "input": {"mode": "offline", "kind": "demo", "prompt": "验收任务"},
+      "checks": [
+        {"path": "result", "contains": "联调任务已完成"},
+        {"path": "result", "contains": "输入共 4 个字符"},
+        {"path": "model_calls", "equals": 0}
+      ]
+    },
+    {
+      "id": "task-execute-text",
+      "category": "后台任务",
+      "scenario": "task_execute",
+      "input": {"mode": "offline", "kind": "text", "prompt": "整理发布说明"},
+      "checks": [
+        {"path": "result", "contains": "离线整理"},
+        {"path": "result", "contains": "字数：6"},
+        {"path": "model_calls", "equals": 0}
+      ]
+    },
+    {
+      "id": "task-execute-model",
+      "category": "后台任务",
+      "scenario": "task_execute",
+      "input": {"mode": "model", "kind": "text", "prompt": "统计字符：你好"},
+      "checks": [
+        {"path": "result", "contains": "2 个字符"},
+        {"path": "model_calls", "equals": 2}
+      ]
+    },
+    {
+      "id": "task-worker-complete",
+      "category": "后台任务",
+      "scenario": "task_worker",
+      "input": {"mode": "complete", "prompt": "后台验收任务"},
+      "checks": [
+        {"path": "state", "equals": "done"},
+        {"path": "detail", "equals": ""},
+        {"path": "result", "contains": "联调任务已完成"},
+        {"path": "model_calls", "equals": 0}
+      ]
+    },
+    {
+      "id": "task-worker-timeout",
+      "category": "后台任务",
+      "scenario": "task_worker",
+      "input": {"mode": "timeout"},
+      "checks": [
+        {"path": "state", "equals": "timeout"},
+        {"path": "detail", "equals": "execution_timeout"},
+        {"path": "result", "equals": ""}
+      ]
+    },
+    {
+      "id": "task-worker-model-failure",
+      "category": "后台任务",
+      "scenario": "task_worker",
+      "input": {"mode": "model_failure"},
+      "checks": [
+        {"path": "state", "equals": "failed"},
+        {"path": "detail", "equals": "network"},
+        {"path": "result", "equals": ""},
+        {"path": "model_calls", "equals": 1}
+      ]
+    },
+    {
+      "id": "task-worker-cancel",
+      "category": "后台任务",
+      "scenario": "task_worker",
+      "input": {"mode": "cancel"},
+      "checks": [
+        {"path": "state", "equals": "cancelled"},
+        {"path": "detail", "equals": "user_cancelled"},
+        {"path": "result", "equals": ""}
+      ]
+    },
+    {
+      "id": "task-lease-recovery",
+      "category": "后台任务",
+      "scenario": "task_worker",
+      "input": {"mode": "lease_recovery"},
+      "checks": [
+        {"path": "recovered", "equals": 1},
+        {"path": "state", "equals": "done"},
+        {"path": "attempts", "equals": 2},
+        {"path": "events", "equals": "queued|running|queued|running|done"}
+      ]
+    },
+    {
+      "id": "failure-chat-retry",
+      "category": "失败恢复",
+      "scenario": "failure_chat_retry",
+      "input": {},
+      "checks": [
+        {"path": "error_kind", "equals": "timeout"},
+        {"path": "after_failure_history", "equals": 0},
+        {"path": "retry_reply", "equals": "重试成功"},
+        {"path": "history_len", "equals": 2},
+        {"path": "history_ids", "equals": "retry-turn|retry-turn:assistant"},
+        {"path": "model_calls", "equals": 2}
+      ]
+    },
+    {
+      "id": "failure-stream-retry",
+      "category": "失败恢复",
+      "scenario": "failure_stream_retry",
+      "input": {},
+      "checks": [
+        {"path": "error_kind", "equals": "network"},
+        {"path": "partial", "equals": "半截"},
+        {"path": "after_failure_history", "equals": 0},
+        {"path": "retry_reply", "equals": "流式重试成功"},
+        {"path": "history_len", "equals": 2},
+        {"path": "model_calls", "equals": 2}
+      ]
+    },
+    {
+      "id": "failure-route-fallback",
+      "category": "失败恢复",
+      "scenario": "failure_route_fallback",
+      "input": {},
+      "checks": [
+        {"path": "reply", "equals": "备用线路返回"},
+        {"path": "primary_calls", "equals": 1},
+        {"path": "backup_calls", "equals": 1},
+        {"path": "model_calls", "equals": 2}
+      ]
+    },
+    {
+      "id": "failure-circuit-recovery",
+      "category": "失败恢复",
+      "scenario": "failure_circuit_recovery",
+      "input": {},
+      "checks": [
+        {"path": "first", "equals": "备用线路"},
+        {"path": "second", "equals": "备用线路"},
+        {"path": "third", "equals": "主线路恢复"},
+        {"path": "primary_calls", "equals": 2},
+        {"path": "backup_calls", "equals": 2},
+        {"path": "model_calls", "equals": 4}
+      ]
+    },
+    {
+      "id": "failure-trace-write",
+      "category": "失败恢复",
+      "scenario": "failure_trace_write",
+      "input": {},
+      "checks": [
+        {"path": "reply", "contains": "你好，我在"},
+        {"path": "history_len", "equals": 2},
+        {"path": "trace_attempts", "equals": 2},
+        {"path": "model_calls", "equals": 1}
+      ]
+    },
+    {
+      "id": "failure-tool-exception",
+      "category": "失败恢复",
+      "scenario": "failure_tool_exception",
+      "input": {},
+      "checks": [
+        {"path": "reply", "equals": "已容错"},
+        {"path": "statuses", "equals": "tool_failed"},
+        {"path": "tool_calls", "equals": 1},
+        {"path": "model_calls", "equals": 2}
+      ]
+    },
+    {
+      "id": "failure-empty-reply",
+      "category": "失败恢复",
+      "scenario": "failure_empty_reply",
+      "input": {},
+      "checks": [
+        {"path": "error_kind", "equals": "invalid_response"},
+        {"path": "history_len", "equals": 0},
+        {"path": "model_calls", "equals": 1}
+      ]
+    }
+  ]
+}

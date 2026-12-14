@@ -35,6 +35,7 @@ include = ["kamten", "kamten.*", "kamten_ui"]
 
 [tool.setuptools.package-data]
 kamten_ui = ["index.html", "assets/*.css", "assets/*.js"]
+"kamten.evaluation" = ["cases.json"]
 
 [tool.ruff]
 target-version = "py311"
