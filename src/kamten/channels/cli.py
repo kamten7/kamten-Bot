@@ -366,6 +366,12 @@ def main(argv: list[str] | None = None) -> int:
         default=Path("build/evaluation/latest.json"),
         help="JSON 评测报告的输出位置",
     )
+    evaluation.add_argument(
+        "--variant",
+        choices=("default", "control", "treatment"),
+        default="default",
+        help="对照变体：control 使用串行图片描述，treatment 使用并发描述",
+    )
     memory = commands.add_parser("memory", help="管理持久记忆")
     actions = memory.add_subparsers(dest="memory_action", required=True)
     note = actions.add_parser("note", help="保存一条会话笔记")
@@ -385,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "eval":
         from kamten.evaluation import run_evaluation, write_report
 
-        report = asyncio.run(run_evaluation())
+        report = asyncio.run(run_evaluation(variant=args.variant))
         write_report(report, args.output)
         print(
             json.dumps(

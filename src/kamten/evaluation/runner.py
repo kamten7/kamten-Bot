@@ -472,7 +472,7 @@ class Evaluation:
         captioner = DelayedCaptioner(
             captions, failures, float(source["delay_ms"]) / 1000
         )
-        vision = Vision(CountingModel(captioner, stats))
+        vision = Vision(CountingModel(captioner, stats), parallel=variant != "control")
         prepared = await vision.prepare(
             source.get("text", "看看这些图片"), tuple(pictures)
         )
@@ -803,6 +803,8 @@ class Evaluation:
 
     async def run(self, *, variant: str = "default") -> dict[str, Any]:
         """运行全部固定用例，返回包含逐例轨迹、分类统计和失败信息的结果。"""
+        if variant not in {"default", "control", "treatment"}:
+            raise ValueError("评测变体必须是 default、control 或 treatment")
         started = perf_counter()
         results: list[dict[str, Any]] = []
         for case in self.dataset.cases:
@@ -877,5 +879,5 @@ class Evaluation:
 async def run_evaluation(
     dataset: Dataset | None = None, *, variant: str = "default"
 ) -> dict[str, Any]:
-    """使用默认或指定数据集异步运行一次完整离线评测。"""
+    """使用默认或指定数据集运行评测，control 串行描述，treatment 并发描述。"""
     return await Evaluation(dataset).run(variant=variant)

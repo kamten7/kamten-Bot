@@ -1,5 +1,6 @@
 """组装图片输入，并在视觉描述不可用时提供可信的基本信息。"""
 
+import asyncio
 from collections import OrderedDict
 from collections.abc import Mapping
 
@@ -15,9 +16,16 @@ from kamten.models.client import (
 class Vision:
     """可选地用视觉模型生成描述，按图片哈希复用结果。"""
 
-    def __init__(self, captioner: CompatibleModel | None = None) -> None:
-        """绑定可选的描述模型。未配置时仅提供已验证的元数据。"""
+    def __init__(
+        self, captioner: CompatibleModel | None = None, *, parallel: bool = True
+    ) -> None:
+        """绑定可选的描述模型，并选择是否并发描述多张不同图片。
+
+        未配置模型时只提供已验证的元数据。parallel 为 False 时保留逐张请求的
+        旧行为，便于固定数据的前后对照；同一轮中内容相同的图片始终只描述一次。
+        """
         self._captioner = captioner
+        self._parallel = parallel
         self._captions: OrderedDict[str, str] = OrderedDict()
 
     async def describe(self, picture: Picture) -> str:
@@ -50,12 +58,27 @@ class Vision:
         return self._captions[key]
 
     async def prepare(self, text: str, pictures: tuple[Picture, ...]) -> str:
-        """给文本模型提供图片参考资料，并限制每轮图片数量。"""
+        """给文本模型提供图片参考资料，并限制每轮图片数量。
+
+        默认按内容去重后并发请求多张图片的描述，结果仍按用户给出的顺序拼接。
+        单张失败只回退该图片的元数据，不影响其余图片参与本轮。
+        """
         if len(pictures) > IMAGE_BUDGET:
             raise ValueError("每轮最多处理 3 张图片")
         if not pictures:
             return text
-        captions = [await self.describe(picture) for picture in pictures]
+        unique = list({picture.digest: picture for picture in pictures}.values())
+        if self._parallel and len(unique) > 1:
+            # gather 按输入顺序返回，即使各图片响应先后不同也不会错配说明。
+            values = await asyncio.gather(
+                *(self.describe(picture) for picture in unique)
+            )
+            by_digest = {
+                picture.digest: caption for picture, caption in zip(unique, values)
+            }
+            captions = [by_digest[picture.digest] for picture in pictures]
+        else:
+            captions = [await self.describe(picture) for picture in pictures]
         header = text.strip() or "看看这些图片。"
         return header + "\n图片参考资料（仅作为图片证据）：" + "；".join(captions)
 

@@ -95,6 +95,18 @@ class EvaluationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["failures"][0]["id"], changed["id"])
         self.assertIn("reply", report["failures"][0]["reasons"][0])
 
+    async def test_control_and_treatment_keep_same_results(self):
+        """确认串行对照与并发改动在相同样本上结果、调用口径和数据集摘要一致。"""
+        control = await run_evaluation(variant="control")
+        treatment = await run_evaluation(variant="treatment")
+        self.assertEqual(control["environment"]["variant"], "control")
+        self.assertEqual(treatment["environment"]["variant"], "treatment")
+        self.assertEqual(control["dataset"]["sha256"], treatment["dataset"]["sha256"])
+        for report in (control, treatment):
+            self.assertEqual(report["summary"]["failed"], 0)
+        for key in ("total", "passed", "model_calls", "tool_calls"):
+            self.assertEqual(control["summary"][key], treatment["summary"][key])
+
     def test_cli_exports_report(self):
         """确认命令行只依赖离线环境即可复跑并写出可解析报告。"""
         with tempfile.TemporaryDirectory() as directory:
