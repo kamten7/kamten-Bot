@@ -79,19 +79,49 @@ SHA-256 `8673cf02df53dd7044ec5954084fb9a5d40f514a1ae0722a11884eee446015d5`
 发布前逐项执行并保留终端输出或报告；本版本的本地实测结果记录在本地
 `docs/10-evaluation-release.md`，原始评测报告保存在本地 `docs/evidence/`。
 
-- [ ] `ruff check .` 与 `ruff format --check .` 通过。
-- [ ] `python -m unittest discover -s tests -v` 通过；配置
+- [x] `ruff check .` 与 `ruff format --check .` 通过。
+- [x] `python -m unittest discover -s tests -v` 通过；配置
   `KAMTEN_TEST_DATABASE_URL` 和 `KAMTEN_TEST_REDIS_URL` 时数据库用例不再跳过。
-- [ ] `python -m kamten eval --output build/evaluation/latest.json` 显示全部固定样本
+- [x] `python -m kamten eval --output build/evaluation/latest.json` 显示全部固定样本
   通过；`control` 和 `treatment` 的数据集摘要、通过数与调用数一致。
-- [ ] 在 `frontend/` 执行 `npm ci` 和 `npm run build` 成功。
-- [ ] `kamten release gate` 通过，摘要、各步骤输出和退出码已保留。
-- [ ] `docker compose --profile app up -d --build --wait` 后 api、worker 健康；
+- [x] 在 `frontend/` 执行 `npm ci` 和 `npm run build` 成功。
+- [x] `kamten release gate` 通过，摘要、各步骤输出和退出码已保留。
+- [x] `docker compose --profile app up -d --build --wait` 后 api、worker 健康；
   `/livez` 为 200，`/healthz` 为 200，重载或重启后保存的数据仍可读取。
-- [ ] 代码提交与本地验收记录索引一致；不把本地配置、运行输出或 AI 工具工作文档
+- [x] 代码提交与本地验收记录索引一致；不把本地配置、运行输出或 AI 工具工作文档
   带入提交。
-- [ ] 对外发布时按下表说明哪些能力仅为离线或模拟验收，不把模拟结果写成真实
+- [x] 对外发布时按下表说明哪些能力仅为离线或模拟验收，不把模拟结果写成真实
   第三方实测。
+- [x] CI 配置包含 Python 3.11–3.13 离线检查、Node 前端构建，以及连接真实
+  PostgreSQL/pgvector 与 Redis 的集成作业；工作流已通过本地 YAML 解析，远端运行
+  记录以 GitHub Actions 页面为准。
+
+本地跑集成用例前先停止与测试库相连的项目 `api` 和 `worker`，尤其不能让 worker
+消费同一数据库中尚未隔离的任务。本阶段第一次验证门运行时有本地 worker 在运行，
+两项任务队列测试被抢走而失败；停止 `api`、`worker` 后重新运行，完整验证门通过。
+失败制品保留用于诊断，没有删除或改写成通过。
+
+## 本次本地验证结果
+
+2026-12-15 在 Windows、CPython 3.12.14、Node.js 24.18.0、Docker Compose 可用环境上：
+
+- Ruff 检查与格式检查通过，共检查 132 个 Python 文件。
+- 配置本机 PostgreSQL 与 Redis 后，完整测试 `Ran 125 tests in 98.419s`，全部通过，
+  包含旧版数据库升级、真实中间件、进程重启、工坊和新增评测用例。
+- `npm ci` 安装锁文件依赖成功，`npm run build` 生成 `frontend/dist/` 产物，10 个
+  模块完成转换，构建无错误。
+- `kamten eval` 的 43 条固定样本全部通过，模型调用 56 次、工具调用 10 次；失败
+  样本 0。对照报告与实测数值见上一节。
+- `kamten release gate --artifacts build/release-gate/stage10-final-rerun` 五步全过：
+  style 78 ms、format 47 ms、tests 93.391 s（`Ran 125 tests ... OK`）、
+  dry-start 1.406 s、HTTP 探针 200 `{"status":"ok"}`；摘要保存到对应制品目录。
+- `docker compose --profile app up -d --build --wait` 后 PostgreSQL、Redis、api、
+  worker 均健康。容器网页返回 200；发送“统计字符：容器验收”得到“这段文字有 4 个
+  字符。”；提交 1 秒联调任务后状态为 `done`，产物首行为“联调任务已完成。输入共
+  8 个字符。”。重启 api 容器后，同一会话仍有 2 条消息，同一任务仍为 `done`、
+  尝试 1 次；`/livez` 为 alive、`/healthz` 为 ok。
+- 容器内可读到新增透传的模型策略、视觉、图像、embedding、角色主动行为、聚焦和
+  日志配置项。首次容器实际构建与启动、网页与任务闭环、重启持久化均有本地记录。
 
 ## 第三方验收边界
 

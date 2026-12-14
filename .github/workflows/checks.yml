@@ -32,3 +32,57 @@ jobs:
           kamten doctor
           kamten chat "你好"
           kamten chat "统计字符：你好"
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: kamten
+          POSTGRES_USER: kamten
+          POSTGRES_PASSWORD: kamten-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kamten -d kamten"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package and checks
+        run: python -m pip install ".[test]" ruff==0.11.13
+      - name: Run full tests with PostgreSQL and Redis
+        env:
+          KAMTEN_TEST_DATABASE_URL: postgresql://kamten:kamten-ci@127.0.0.1:5432/kamten
+          KAMTEN_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+        run: python -m unittest discover -s tests -v
