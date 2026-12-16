@@ -98,7 +98,7 @@ async def run_tasks(
 
 
 def delegation_tools(store: TaskStore) -> tuple[Tool, ...]:
-    """构造通过程序当前会话限权的委托与查询工具。"""
+    """构造按程序当前会话限权的委托、列表与详情查询工具。"""
 
     async def delegate(args: dict) -> dict:
         """将明确委托的文字工作入队，不等待 worker 完成。"""
@@ -121,6 +121,24 @@ def delegation_tools(store: TaskStore) -> tuple[Tool, ...]:
             "id": task.id,
             "state": task.state.value,
             "excerpt": (task.result or "")[:1200],
+        }
+
+    async def recent(args: dict) -> dict:
+        """返回当前会话最近五个任务，让用户无需记住任务编号。"""
+        turn = active_task_turn.get()
+        if turn is None:
+            return {"error": "缺少活动会话"}
+        tasks = await store.recent(turn[0])
+        return {
+            "tasks": [
+                {
+                    "id": task.id,
+                    "state": task.state.value,
+                    "prompt": task.prompt[:240],
+                    "excerpt": (task.result or "")[:600],
+                }
+                for task in tasks[:5]
+            ]
         }
 
     return (
@@ -147,5 +165,12 @@ def delegation_tools(store: TaskStore) -> tuple[Tool, ...]:
                 "additionalProperties": False,
             },
             status,
+        ),
+        Tool(
+            "list_tasks",
+            "查询当前会话最近的后台任务及结果摘录。用户问进度但没给任务号时先使用此工具，"
+            "再按需用 task_status 查询详情；多个任务时结合说明确认用户指的是哪一项。",
+            {"type": "object", "properties": {}, "additionalProperties": False},
+            recent,
         ),
     )

@@ -171,6 +171,7 @@ async def run_configured(
             tasks=tasks,
             focus=focus,
             trace=trace,
+            search=search,
         )
         LOGGER.info(
             "记忆：%s",
