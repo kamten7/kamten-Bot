@@ -12,12 +12,27 @@ const stations = ["chat", "memory", "create", "tasks", "focus", "workshop", "deb
 const state = { active: null, view: "chat", threads: [], config: null, files: [], busy: false,
     opening: null, retry: null, refs: new Map(), version: 0 };
 
+async function readResponse(response) {
+    // 代理在后端未启动时可能返回空正文或 HTML，统一转换为可操作的提示。
+    let data;
+    try {
+        data = await response.json();
+    } catch {
+        throw new Error(response.ok
+            ? "服务返回了不完整的响应，请稍后重试"
+            : "后端服务暂不可用，请确认后端和数据库已启动后重试");
+    }
+    if (!response.ok) throw new Error(data?.error || "暂时无法完成操作");
+    if (data === null || typeof data !== "object") {
+        throw new Error("服务返回了无效的响应，请稍后重试");
+    }
+    return data;
+}
+
 async function api(path, options = {}) {
     // 修改类请求由本机网页发起，浏览器自动为上传表单设置边界。
     const response = await fetch(path, { ...options, headers: { "X-Kamten-Request": "1", ...options.headers } });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "暂时无法完成操作");
-    return data;
+    return readResponse(response);
 }
 
 function base(thread = state.active) {
@@ -153,13 +168,10 @@ async function streamReply(path, form, onDelta, signal) {
         method: "POST", body: form, signal,
         headers: { "X-Kamten-Request": "1", Accept: "text/event-stream" },
     });
-    if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.error || "暂时无法完成操作");
-    }
+    if (!response.ok) return readResponse(response);
     // 服务端没有启用流式时仍返回一次性 JSON，直接沿用原来的处理方式。
     const type = response.headers.get("content-type") || "";
-    if (!type.includes("text/event-stream")) return response.json();
+    if (!type.includes("text/event-stream")) return readResponse(response);
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
