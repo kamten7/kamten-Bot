@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.kamten.focusdemo">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
-    <application android:label="Kamten Focus Demo" android:allowBackup="false">
+    <application android:label="Kamten Focus Demo" android:allowBackup="false"
+        android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
