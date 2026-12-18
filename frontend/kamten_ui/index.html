@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#0a0b0d">
   <title>kamten-Bot</title>
   <link rel="stylesheet" href="/assets/style.css">
@@ -14,7 +14,7 @@
       <div class="brand">
         <b>KAMTEN</b>
         <span>FM 87.6 · 本机</span>
-        <button class="icon-button mobile-toggle" id="toggle-nav" aria-label="切换会话日志" aria-controls="sidebar" aria-expanded="false">☰</button>
+        <button class="icon-button mobile-toggle" id="toggle-nav" type="button" aria-label="切换会话日志" aria-controls="sidebar" aria-expanded="false">☰</button>
       </div>
 
       <nav class="tuner" aria-label="功能">
@@ -36,13 +36,14 @@
         <button id="task-notice" type="button" class="notice-link" hidden>查看任务结果</button>
         <span class="rec"><i class="dot" aria-hidden="true"></i>ON AIR</span>
         <span class="local-state"><span class="dot" aria-hidden="true"></span>本地会话</span>
-        <button id="toggle-context" class="context-toggle" aria-controls="context" aria-expanded="false">信号</button>
+        <button id="toggle-context" class="context-toggle" type="button" aria-controls="context" aria-expanded="false">信号</button>
       </div>
     </header>
 
     <div class="notice" id="notice" role="status" hidden></div>
 
     <div class="body">
+      <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
       <aside class="log" id="sidebar" aria-label="会话日志">
         <div class="log-head"><span>会话日志</span><span class="log-count">REC</span></div>
         <div id="threads" class="threads" role="list"></div>

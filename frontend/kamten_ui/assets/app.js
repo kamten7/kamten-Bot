@@ -60,9 +60,29 @@ function safely(action) {
     };
 }
 
+// 窄屏只打开一个抽屉，关闭时同步按钮和遮罩状态。
 function drawer(id, action, visible) {
+    if (visible) {
+        const other = id === "sidebar" ? "context" : "sidebar";
+        const otherAction = id === "sidebar" ? "toggle-context" : "toggle-nav";
+        $(other).classList.remove("open");
+        $(otherAction).setAttribute("aria-expanded", "false");
+    }
     $(id).classList.toggle("open", visible);
     $(action).setAttribute("aria-expanded", String(visible));
+    $("drawer-backdrop").hidden = !document.querySelector(".log.open, .signal.open");
+}
+
+// 关闭抽屉时将焦点放回可见的入口，键盘和手机均可继续操作。
+function closeDrawers(restoreFocus = false) {
+    const contextOpen = $("context").classList.contains("open");
+    const sidebarOpen = $("sidebar").classList.contains("open");
+    drawer("sidebar", "toggle-nav", false);
+    drawer("context", "toggle-context", false);
+    if (restoreFocus) {
+        const toggle = contextOpen ? $("toggle-context") : sidebarOpen ? $("toggle-nav") : null;
+        if (toggle?.offsetWidth) toggle.focus();
+    }
 }
 
 function title() {
@@ -234,7 +254,7 @@ function show(view) {
     const needle = $("needle");
     const index = stations.indexOf(view);
     if (needle && index >= 0) needle.style.left = ((index + 0.5) / stations.length * 100) + "%";
-    drawer("sidebar", "toggle-nav", false);
+    closeDrawers();
     title();
 }
 
@@ -290,8 +310,9 @@ function drawFiles() {
 
 function resizeInput() {
     const field = $("chat-input");
-    // 保持快速输入的单行外观，多行内容可自然展开。
-    field.rows = Math.min(5, Math.max(1, field.value.split("\n").length));
+    // 依据实际换行后的高度展开，长中文输入也不会被裁掉。
+    field.style.height = "auto";
+    field.style.height = field.scrollHeight + "px";
 }
 
 async function sendMessage(event) {
@@ -528,6 +549,14 @@ async function navigate(view) {
 function bind() {
     $("toggle-nav").addEventListener("click", () => drawer("sidebar", "toggle-nav", !$("sidebar").classList.contains("open")));
     $("toggle-context").addEventListener("click", () => drawer("context", "toggle-context", !$("context").classList.contains("open")));
+    $("drawer-backdrop").addEventListener("click", () => closeDrawers(true));
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") closeDrawers(true);
+    });
+    for (const width of [760, 1100]) {
+        matchMedia(`(max-width: ${width}px)`).addEventListener("change", () => closeDrawers());
+    }
+    window.addEventListener("resize", resizeInput);
     $("open-memory").addEventListener("click", safely(async () => {
         drawer("context", "toggle-context", false);
         await navigate("memory");

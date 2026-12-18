@@ -45,12 +45,31 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            state = savedInstanceState.getString("demo_state", "ready");
+        }
         ScrollView screen = new ScrollView(this);
         screen.setBackgroundColor(BACKGROUND);
         screen.setFillViewport(true);
+        LinearLayout container = column();
+        container.setGravity(Gravity.CENTER_HORIZONTAL);
+        container.setPadding(dp(24), dp(22), dp(24), dp(24));
+        screen.addView(container);
         LinearLayout layout = column();
-        layout.setPadding(dp(24), dp(30), dp(24), dp(28));
-        screen.addView(layout);
+        // 平板上限制最大阅读宽度，横屏时将状态和动作并排放置。
+        int width = Math.min(720, getResources().getConfiguration().screenWidthDp - 48);
+        container.addView(layout, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        container.addOnLayoutChangeListener((view, left, top, right, bottom,
+                oldLeft, oldTop, oldRight, oldBottom) -> {
+            int available = view.getWidth() - view.getPaddingLeft() - view.getPaddingRight();
+            int target = Math.min(dp(720), available);
+            if (target > 0 && layout.getLayoutParams().width != target) {
+                layout.getLayoutParams().width = target;
+                layout.requestLayout();
+            }
+        });
         setContentView(screen);
         fitSystemBars(screen);
 
@@ -73,13 +92,34 @@ public final class MainActivity extends Activity {
         progress.setProgressBackgroundTintList(ColorStateList.valueOf(BORDER));
         progress.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         append(card, progress, 14);
-        append(layout, card, 26);
-
-        select = addButton(layout, "标记条目", "select", true, 24);
-        confirm = addButton(layout, "确认标记", "confirm", true, 10);
-        reset = addButton(layout, "复位", "reset", false, 14);
+        LinearLayout actions = column();
+        boolean wide = width >= 600;
+        select = addButton(actions, "标记条目", "select", true, wide ? 0 : 24);
+        confirm = addButton(actions, "确认标记", "confirm", true, 10);
+        reset = addButton(actions, "复位", "reset", false, 14);
+        if (wide) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.TOP);
+            LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+            first.rightMargin = dp(20);
+            row.addView(card, first);
+            row.addView(actions, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            append(layout, row, 20);
+        } else {
+            append(layout, card, 26);
+            append(layout, actions, 0);
+        }
         draw();
-        handle(getIntent());
+        if (savedInstanceState == null) handle(getIntent());
+    }
+
+    /** 屏幕旋转或系统重建界面时保存已观察到的演示状态。 */
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        outState.putString("demo_state", state);
+        super.onSaveInstanceState(outState);
     }
 
     /** 将滚动区域放在系统栏和屏幕缺口以内，并保持系统图标清晰。 */
