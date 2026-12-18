@@ -10,7 +10,7 @@ const labels = { chat: "新对话", memory: "记忆", create: "创作", tasks: "
 // 调谐带上的台位顺序，用于把指针滑到当前页。
 const stations = ["chat", "memory", "create", "tasks", "focus", "workshop", "debug", "settings"];
 const state = { active: null, view: "chat", threads: [], config: null, files: [], busy: false,
-    opening: null, retry: null, refs: new Map(), version: 0 };
+    opening: null, retry: null, refs: new Map(), version: 0, loadedVersion: 0 };
 
 async function readResponse(response) {
     // 代理在后端未启动时可能返回空正文或 HTML，统一转换为可操作的提示。
@@ -258,6 +258,18 @@ function show(view) {
     title();
 }
 
+// 仅把当前会话版本对应的历史写入页面，避免迟到的请求覆盖新会话。
+async function loadThread(thread, version) {
+    const snapshot = await api(base(thread));
+    if (version !== state.version) return;
+    state.active = snapshot.thread;
+    title();
+    drawMessages(snapshot.messages);
+    drawEnergy(snapshot.energy);
+    state.loadedVersion = version;
+}
+
+// 切换会话时清空旧画面，并按新的版本读取历史。
 async function openThread(thread) {
     state.active = thread;
     $("task-notice").hidden = true;
@@ -270,18 +282,13 @@ async function openThread(thread) {
     drawReferences();
     drawMessages([]);
     drawEnergy();
-    const snapshot = await api(base(thread));
+    await loadThread(thread, version);
     if (version !== state.version) return;
-    state.active = snapshot.thread;
-    title();
-    drawMessages(snapshot.messages);
-    drawEnergy(snapshot.energy);
     await refreshNotices();
 }
 
-async function obtainThread() {
-    if (state.active) return state.active;
-    // 避免同时点击新对话和发送时生成两个空会话。
+// 显式新建和首次发送共用正在进行的创建请求。
+function createThread() {
     if (!state.opening) {
         state.opening = api("/api/threads", { method: "POST" }).then(async (thread) => {
             await openThread(thread);
@@ -290,6 +297,11 @@ async function obtainThread() {
         }).finally(() => { state.opening = null; });
     }
     return state.opening;
+}
+
+// 如果用户已经发起新建请求，后续发送应使用该请求创建的会话。
+async function obtainThread() {
+    return state.opening || state.active || createThread();
 }
 
 function drawFiles() {
@@ -315,6 +327,7 @@ function resizeInput() {
     field.style.height = field.scrollHeight + "px";
 }
 
+// 发送期间允许切换会话，已确认的回复与后续列表同步分别处理。
 async function sendMessage(event) {
     event.preventDefault();
     if (state.busy) return;
@@ -331,8 +344,10 @@ async function sendMessage(event) {
     let preview;
     let waiting;
     let typing = null;
+    let confirmed = false;
     try {
         const thread = await obtainThread();
+        const version = state.version;
         const form = new FormData();
         form.set("text", text);
         const previous = state.retry;
@@ -341,14 +356,20 @@ async function sendMessage(event) {
         if (!same) state.retry = { thread: thread.id, text, files: submitted, key: crypto.randomUUID() };
         form.set("request_key", state.retry.key);
         submitted.forEach((file) => form.append("images", file));
-        $("welcome").hidden = true;
         preview = row("user", text || submitted.map((file) => file.name).join("、"));
         waiting = row("assistant", "", true);
         const bubble = waiting.querySelector(".bubble");
         bubble.classList.add("streaming");
         typing = new Typewriter(bubble);
-        const scroll = () => { $("timeline").scrollTop = $("timeline").scrollHeight; };
-        $("messages").append(preview, waiting);
+        const scroll = () => {
+            if (state.active?.id === thread.id && waiting.isConnected) {
+                $("timeline").scrollTop = $("timeline").scrollHeight;
+            }
+        };
+        if (state.active?.id === thread.id) {
+            $("welcome").hidden = true;
+            $("messages").append(preview, waiting);
+        }
         scroll();
         // 回复最多等两分钟；超时就恢复输入框，避免一直卡在「正在回复」。
         const result = await streamReply(base(thread) + "/messages/stream", form,
@@ -358,9 +379,18 @@ async function sendMessage(event) {
                 scroll();
             },
             AbortSignal.timeout(120000));
+        confirmed = true;
         state.retry = null;
         state.refs.set(thread.id, result.references);
+        typing.finish(result.reply.text);
+        state.files = state.files.filter((file) => !submitted.includes(file));
+        drawFiles();
+        resizeInput();
         if (state.active?.id === thread.id) {
+            // 切回会话时原有节点可能已被历史刷新替换，待回复结束后重新读取完整历史。
+            const reload = version !== state.version || state.loadedVersion !== state.version
+                || !waiting.isConnected;
+            const historyVersion = reload ? ++state.version : state.version;
             state.active = result.thread;
             title();
             drawReferences();
@@ -376,22 +406,27 @@ async function sendMessage(event) {
                 // 直接复用正在打字的这一行，避免先整段消失再重新出现。
                 waiting.classList.remove("waiting");
                 bubble.classList.remove("streaming");
-                typing.finish(result.reply.text);
                 waiting.dataset.messageId = result.reply.id;
                 markReference(waiting, result.references);
-                if (!preview.isConnected) $("messages").append(preview);
+                if (!preview.isConnected || !waiting.isConnected) {
+                    $("messages").append(preview, waiting);
+                }
+                $("welcome").hidden = true;
             }
             scroll();
+            if (reload) await loadThread(thread, historyVersion);
         } else {
             // 已经切到别的会话，丢弃这一行并停止打字动画。
-            typing.finish(result.reply.text);
+            preview.remove();
             waiting.remove();
         }
-        state.files = state.files.filter((file) => !submitted.includes(file));
-        drawFiles();
-        resizeInput();
         await syncThreads();
     } catch (error) {
+        if (confirmed) {
+            // 服务端已经确认本轮完成，列表或历史读取失败时保留消息和已清空的输入。
+            notice("回复已保存，但会话同步失败，请稍后重新打开会话。", true);
+            return;
+        }
         typing?.finish("");
         preview?.remove();
         waiting?.remove();
@@ -564,15 +599,13 @@ function bind() {
     $("new-thread").addEventListener("click", safely(async () => {
         $("new-thread").disabled = true;
         try {
-            const thread = await api("/api/threads", { method: "POST" });
+            await createThread();
             if (!state.busy) {
                 $("chat-input").value = "";
                 state.files = [];
                 drawFiles();
                 resizeInput();
             }
-            await openThread(thread);
-            await syncThreads();
             $("chat-input").focus();
         } finally { $("new-thread").disabled = false; }
     }));
